@@ -1282,16 +1282,6 @@ static void init(void *u) {
   cw_quality_restore(0);
   if (getenv("RACER_LOW")) cw_quality_set(CW_QUALITY_LOW, false); /* dev aid: what Low costs in a test run */
   cw_quality_auto(true, 17.5f); /* a steady 60: the default budget, 19 ms, sat happily at 53 fps on a Vega 8 */
-  { /* the boost's motion blur (blur_frame) builds its passes in the warm-up and each race's loading phase, under the
-     * loading screen, not on the frame of the first boost (cw_post_prewarm: the scene app runs it at the end of each) */
-    cw_pipeline *pl = cw_pipeline_of(cw_scene_app_tree());
-    if (pl && racer_blur) {
-      cw_post_settings later = *cw_pipeline_settings(pl);
-      later.motion_blur = true;
-      later.motion_blur_shutter = 0.5f;
-      cw_post_prewarm(pl, &later);
-    }
-  }
   if (!cw_input_load_bindings_asset("input.cfg")) cw_warn("racer: input.cfg had errors (see above)");
   cw_input_commit_defaults();
   G.a_fwd = cw_action_find("thr_fwd");
