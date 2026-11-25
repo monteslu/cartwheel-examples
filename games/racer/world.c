@@ -260,7 +260,15 @@ void world_build_scenery(cw_node scene, const sim *s, const map_def *map) {
 
 /* The grass bends round the karts (the grass layers bend, land.h) and stands up again behind them. A kart in the air
  * pushes nothing; a kart put back on the road (a fall, a respawn) jumps there without a trail across the map. */
+int world_kart_movers = 1; /* debug sw kart_movers 0: the karts push no grass aside (the foliage check's control) */
+int world_movers_live;     /* debug field foliage.movers: the engine's foliage movers this tick (one a kart) */
 static void movers_tick(const sim *s) {
+  world_movers_live = cw_foliage_mover_count();
+  if (!world_kart_movers) {
+    for (int i = 0; i < MAXK; i++)
+      if (W.mover[i]) cw_foliage_mover_remove(W.mover[i] - 1), W.mover[i] = 0;
+    return;
+  }
   for (int i = 0; i < MAXK; i++) {
     const kart *k = &s->k[i];
     if (!k->on) continue;

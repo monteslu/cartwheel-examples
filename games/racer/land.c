@@ -134,8 +134,10 @@ cw_node land_scatter(cw_node land, const land_layer *l) {
  * height share squared (the stem bends, the root stays put) with a phase from where it stands, and gusts roll over the
  * field. Grass and the jungle floor's leaves sway and bend round the karts; the palms' crowns move slowly; trees and
  * rocks stand still. */
+int land_foliage_on = 1; /* debug sw foliage 0: no wind on any layer from the next race (the foliage check's control) */
 void land_foliage(cw_node s, const char *mesh) {
   float strength = 0, freq = 0.5f;
+  if (!land_foliage_on) return;
   if (!strncmp(mesh, "models/grass/", 13)) strength = 0.1f, freq = 0.55f;
   else if (strstr(mesh, "/palm")) strength = 0.22f, freq = 0.22f;
   else if (!strncmp(mesh, "models/plants/", 14)) strength = 0.07f, freq = 0.4f;

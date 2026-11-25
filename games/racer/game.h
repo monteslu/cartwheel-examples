@@ -431,6 +431,9 @@ extern const map_def map_test; /* the proving ground: RACER_MAP=-1 */
 extern int sim_dnf_any;
 /* sw sun_short <0|1>: 1 = below High (and in three or four views) the sun casts no shadow on the play, as it once did (world.c) */
 extern int world_sun_short;
+extern int world_kart_movers; /* sw kart_movers 0 (a control) */
+extern int world_movers_live; /* debug field foliage.movers */
+extern int land_foliage_on;   /* sw foliage 0 (a control) */
 /* sw blur <0|1>: 0 = no motion blur under a boost (main.c, the control) */
 extern int racer_blur;
 /* sw wheel_lag <0|1>: 1 = the karts' wheels drawn a tick behind their chassis, as they once were (kartgfx.c) */

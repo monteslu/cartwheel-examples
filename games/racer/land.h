@@ -60,6 +60,7 @@ typedef struct land_layer {
 cw_node land_scatter(cw_node land, const land_layer *l);
 /* The foliage wind for a scatter layer of that mesh (grass, plants and palms sway; anything else is left alone). */
 void land_foliage(cw_node scatter, const char *mesh);
+extern int land_foliage_on; /* 0: land_foliage leaves every layer still (debug sw foliage 0) */
 
 /* debug fields <prefix>.patches, .scatter, .scatter_cells, .scatter_draws, updated by land_frame */
 void land_stats_fields(cw_node land, const char *prefix);
