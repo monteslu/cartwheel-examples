@@ -101,8 +101,19 @@ typedef struct veh_geo {
   float plate_side_r;
   t3_vec3 seat;                          /* where the driver's hip sits */
   float driver_scale;
-  int helmet;                            /* 0 dome, 1 spiked, 2 flap cap, 3 visor, 4 propeller beanie */
+  int helmet;                            /* 0 open dome, 1 closed (armoured), 3 closed (visor), 4 open (horned), 5 none: goggles over the hair */
   float suit[3], suit2[3];
+  /* the league's punk dress over the suit (models.c driver_build, models_veh.c legs): each driver some of it, a silhouette
+   * of their own (a crest, spikes, pads, hair) that reads at race distance */
+  int jacket;                            /* 0 none, 1 a sleeveless leather vest, studded; 2 a cut-off denim vest, patched */
+  float jacket_rgb[3];
+  int pads;                              /* shoulder pads: 0 none, 1 a spiked pair, 2 one big studded pad on the left */
+  int hair;                              /* 0 none, 1 a mohawk out of the open helmet, 2 liberty spikes */
+  int crest;                             /* on the helmet: 0 none, 1 black spikes all over, 2 a swept fin, 3 a pair of horns */
+  float accent[3];                       /* the neon: hair, crest, bandana, back patch */
+  bool collar, chain, cuffs, ripped;     /* a spiked collar, a chain across the chest, studded wrist cuffs, ripped knees */
+  bool bandana;                          /* an open face: a bandana (accent) over the mouth instead of a black wrap */
+  bool stickers;                         /* stickers over the helmet shell */
   t3_vec3 wheel_hub;                     /* steering wheel centre */
   float wheel_r;
   float wheel_tilt;                      /* steering column pitch, radians */
@@ -175,5 +186,11 @@ void rig_far_distance(kart_rig *r, float metres);
 void rig_wheel_roll(kart_rig *r, int w, float step);
 void rig_sync_parts(kart_rig *r); /* after posing: the instanced parts follow their part objects (and their visibility) */ /* where a view switches this kart to its merged far version */
 void place_tube(t3_object *o, t3_vec3 a, t3_vec3 b); /* a unit y cylinder object stretched from a to b */
+void rig_cost(kart_rig *r, int out[4]); /* near draws, near triangles, far draws, far triangles (the instanced copies counted) */
+int rig_floatcheck(kart_rig *r, float tol, bool driver_only, char *out, int outn); /* parts of the kart at rest that touch nothing joined to its body (out: JSON fields) */
+void rig_spike_lift(float metres); /* the float check's control: spikes and studs built that far off their surfaces */
+void rig_clip_start(kart_rig *r, int every); /* the clip check: from now, every Nth posed frame of this rig is tested (r NULL: off) */
+void rig_clip_sample(kart_rig *r);            /* after posing: tests the driver against the kart when it is the rig being checked */
+int rig_clip_report(char *out, int outn);     /* the clipping parts so far (JSON fields), their count */
 
 #endif

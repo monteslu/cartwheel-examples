@@ -609,22 +609,101 @@ static void body_rings(mb *b, const body_ring *R, int nr, const float *side, flo
   free(P);
 }
 
+/* a cone from its base at a to its tip, base radius r: a spike, or with four sides a pyramid stud. flat < 1 squeezes it
+ * across (a hair spike, a fin), which keeps world x when the cone stands in the yz plane */
+static float spike_lift; /* dev aid (`kfloat lift <mm>`): every spike and stud lifted off its surface, the float check's control */
+static void spike(mb *b, t3_vec3 a, t3_vec3 tip, float r, int seg, float flat, const float rgb[3]) {
+  if (spike_lift > 0) {
+    t3_vec3 d = v3mul(v3norm(v3sub(tip, a)), spike_lift);
+    a = v3add(a, d), tip = v3add(tip, d);
+  }
+  xf x = xf_between(a, tip, r);
+  x.s.x *= flat;
+  mb_geo(b, t3_cone_geometry_new(1, 1, seg, 1, false), x, rgb);
+}
+
+/* a point on a stack of rings (body_rings' shape, unscaled) at height y and angle th (0 = +x, pi/2 = +z, the front) */
+static t3_vec3 ring_pt(const body_ring *R, int nr, float y, float th) {
+  int i = 0;
+  while (i < nr - 2 && y > R[i + 1].y) i++;
+  float t = cw_clampf((y - R[i].y) / (R[i + 1].y - R[i].y), 0, 1);
+  float w = R[i].w + (R[i + 1].w - R[i].w) * t, d = R[i].d + (R[i + 1].d - R[i].d) * t, zc = R[i].z + (R[i + 1].z - R[i].z) * t,
+        n = R[i].n + (R[i + 1].n - R[i].n) * t, e = 2.0f / n;
+  float c = cosf(th), s = sinf(th);
+  float px = (c < 0 ? -1.0f : 1.0f) * powf(fabsf(c), e) * w, pz = (s < 0 ? -1.0f : 1.0f) * powf(fabsf(s), e) * d;
+  return v3(px, y, zc + pz);
+}
+
+/* the point on the rings at (y, th) pushed out by off along the surface's normal (*nrm: up the slope too), scaled by ds */
+static t3_vec3 torso_at(const body_ring *R, int nr, float y, float th, float off, float ds, t3_vec3 *nrm) {
+  const float e = 0.004f;
+  t3_vec3 p = ring_pt(R, nr, y, th);
+  t3_vec3 ty = v3sub(ring_pt(R, nr, y + e, th), ring_pt(R, nr, y - e, th)), tt = v3sub(ring_pt(R, nr, y, th + e), ring_pt(R, nr, y, th - e));
+  t3_vec3 cr = v3cross(ty, tt);
+  t3_vec3 nn = v3len(cr) > 1e-9f ? v3norm(cr) : v3norm(v3(p.x, 0, p.z));
+  if (nrm) *nrm = nn;
+  return v3mul(v3add(p, v3mul(nn, off)), ds);
+}
+
+/* a vest over the torso: rings at the heights ys round the body but for the open front (gap radians each side of the
+ * chest), close together over the shoulders where the body turns in to the neck */
+#define VEST_SEG 18
+static void vest_shell(mb *b, const body_ring *R, int nr, const float *ys, int rows, float gap, float off, const float rgb[3], float ds) {
+  int base = b->nv;
+  for (int i = 0; i < rows; i++) {
+    float y = ys[i];
+    for (int j = 0; j <= VEST_SEG; j++) {
+      float th = 1.5707963f + gap + (6.2831853f - 2 * gap) * (float)j / VEST_SEG;
+      t3_vec3 nn, p = torso_at(R, nr, y, th, off, ds, &nn);
+      mb_vert(b, p, nn, rgb);
+    }
+  }
+  for (int i = 0; i + 1 < rows; i++)
+    for (int j = 0; j < VEST_SEG; j++) {
+      int a0 = base + i * (VEST_SEG + 1) + j, a1 = a0 + 1, c0 = a0 + VEST_SEG + 1, c1 = c0 + 1;
+      mb_tri(b, a0, c0, a1);
+      mb_tri(b, a1, c0, c1);
+    }
+}
+
+/* a sticker or a patch: a thin box flat on a surface at p facing nrm, turned by spin about it */
+static void decal(mb *b, t3_vec3 p, t3_vec3 nrm, float spin, float w, float h, float t, const float rgb[3]) {
+  xf x = { p, t3_quat_multiply(quat_from_to(v3(0, 0, 1), nrm), t3_quat_from_axis_angle(v3(0, 0, 1), spin)), { 1, 1, 1 } };
+  mb_rbox(b, x, w, h, t, t * 0.4f, 0, rgb);
+}
+
+/* the helmet shells (painted white, the kart's paint tints them): an open dome, and a closed one with a chin bar */
+static const float HP[3] = { 1, 1, 1 };
+static const body_ring HR_OPEN[] = {
+  { -0.05f, 0.106f, 0.116f, -0.018f, 2.2f, HP }, { 0.0f, 0.117f, 0.128f, -0.012f, 2.2f, HP }, { 0.05f, 0.116f, 0.13f, -0.004f, 2.2f, HP },
+  { 0.09f, 0.098f, 0.112f, 0, 2.1f, HP }, { 0.115f, 0.066f, 0.076f, 0, 2, HP }, { 0.127f, 0.024f, 0.028f, 0, 2, HP },
+};
+static const body_ring HR_CLOSED[] = {
+  { -0.105f, 0.082f, 0.094f, 0, 2.2f, HP }, { -0.07f, 0.105f, 0.126f, 0.01f, 2.3f, HP }, { -0.025f, 0.113f, 0.133f, 0.006f, 2.3f, HP },
+  { 0.03f, 0.117f, 0.135f, 0, 2.2f, HP }, { 0.075f, 0.105f, 0.122f, -0.002f, 2.1f, HP }, { 0.105f, 0.072f, 0.086f, -0.004f, 2, HP }, { 0.122f, 0.026f, 0.03f, -0.004f, 2, HP },
+};
+#define NHR(a) ((int)(sizeof a / sizeof a[0]))
+
 static void driver_build(kart_rig *r, const veh_geo *vg, t3_object *body) {
   float ds = vg->driver_scale;
-  const float *su = vg->suit, *su2 = vg->suit2;
+  const float *su = vg->suit, *su2 = vg->suit2, *acc = vg->accent, *jk = vg->jacket_rgb;
   float skin[3] = { 0.72f, 0.5f, 0.38f };
   float glove[3] = { 0.1f, 0.09f, 0.09f }, web[3] = { 0.07f, 0.07f, 0.08f }, under[3] = { 0.06f, 0.06f, 0.07f };
+  float leather[3] = { 0.05f, 0.045f, 0.045f }, stud_grey[3] = { 0.55f, 0.56f, 0.58f };
+  const float PI = 3.14159265f;
   /* torso: a racing suit over a person, hips to shoulders, the chest deeper than the waist and the shoulders falling to the
    * neck; harness straps over the shoulders and down the chest, a padded collar */
   r->torso = pivot_at(body, v3add(vg->seat, v3(0, 0.1f * ds, -0.02f * ds)));
   mb tm = { .jit = 0.06f };
+  mb tmet = { .jit = 0.1f }; /* the chrome on the driver: studs, spikes, the chain, pins */
   const body_ring TR[] = {
     { -0.04f, 0.13f, 0.09f, 0, 2.6f, su2 }, { 0.02f, 0.165f, 0.112f, 0, 2.6f, su2 }, { 0.08f, 0.158f, 0.105f, 0.003f, 2.6f, su2 },
     { 0.11f, 0.146f, 0.098f, 0.005f, 2.6f, su }, { 0.19f, 0.15f, 0.104f, 0.008f, 2.6f, su }, { 0.28f, 0.172f, 0.118f, 0.012f, 2.6f, su },
     { 0.35f, 0.186f, 0.116f, 0.008f, 2.8f, su }, { 0.4f, 0.17f, 0.098f, 0, 2.8f, su }, { 0.44f, 0.115f, 0.08f, -0.006f, 2.4f, su },
     { 0.47f, 0.066f, 0.066f, -0.008f, 2, su },
   };
-  body_rings(&tm, TR, sizeof TR / sizeof TR[0], su2, ds);
+  const int NTR = sizeof TR / sizeof TR[0];
+  body_rings(&tm, TR, NTR, su2, ds);
   /* the shoulders round into the arms */
   mb_ballxyz(&tm, v3(0.185f * ds, 0.355f * ds, 0), v3(0.062f * ds, 0.058f * ds, 0.066f * ds), su);
   mb_ballxyz(&tm, v3(-0.185f * ds, 0.355f * ds, 0), v3(0.062f * ds, 0.058f * ds, 0.066f * ds), su);
@@ -636,64 +715,235 @@ static void driver_build(kart_rig *r, const veh_geo *vg, t3_object *body) {
   }
   mb_rbox(&tm, xf_at(0, 0.09f * ds, 0.112f * ds), 0.07f * ds, 0.055f * ds, 0.018f * ds, 0.006f * ds, 1, C_STEEL); /* the buckle */
   mb_cyl(&tm, xf_at(0, 0.5f * ds, -0.005f * ds), 0.052f * ds, 0.062f * ds, 0.09f * ds, 10, under); /* neck, under a fire hood */
-  mb_torus(&tm, xf_rot(0, 0.463f * ds, -0.008f * ds, 1.5707963f, 0, 0), 0.066f * ds, 0.017f * ds, 12, 6, su2); /* collar */
+  mb_torus(&tm, xf_rot(0, 0.463f * ds, -0.008f * ds, 1.5707963f, 0, 0), 0.066f * ds, 0.017f * ds, vg->collar ? 6 : 12, vg->collar ? 16 : 6, vg->collar ? leather : su2); /* collar */
+  if (vg->collar) {
+    /* a spiked leather collar: spikes round the sides and the back (none under the chin, none at the nape where a
+     * reclined driver lies back on the kart) */
+    static const float CA[6] = { -1.3f, -0.85f, -0.4f, 0.4f, 0.85f, 1.3f };
+    for (int i = 0; i < 6; i++) {
+      float th = -PI * 0.5f + CA[i];
+      t3_vec3 d = v3(cosf(th), 0, sinf(th));
+      t3_vec3 a = v3add(v3(0, 0.463f * ds, -0.008f * ds), v3mul(d, 0.074f * ds));
+      spike(&tmet, a, v3add(a, v3mul(d, 0.04f * ds)), 0.011f * ds, 6, 1, C_CHROME);
+    }
+  }
+  /* the vest: open down the front, the shoulders out through its armholes */
+  if (vg->jacket) {
+    bool denim = vg->jacket == 2;
+    float gap = denim ? 0.34f : 0.4f, off = 0.014f;
+    static const float VY[] = { -0.02f, 0.05f, 0.12f, 0.19f, 0.25f, 0.3f, 0.34f, 0.37f, 0.395f, 0.415f, 0.43f };
+    vest_shell(&tm, TR, NTR, VY, (int)(sizeof VY / sizeof VY[0]), gap, off, jk, ds);
+    float edge[3];
+    if (denim) rgb_mul(edge, jk, 1.9f); /* a frayed cut */
+    else memcpy(edge, acc, sizeof edge); /* leather: bound in the neon */
+    for (int s = -1; s <= 1; s += 2) {
+      t3_vec3 e[5];
+      for (int i = 0; i < 5; i++) e[i] = torso_at(TR, NTR, -0.02f + 0.1125f * (float)i, 1.5707963f + (float)s * gap, off, ds, NULL);
+      mb_polyline(&tm, e, 5, 0.007f * ds, 5, edge);
+      mb_torus(&tm, xf_rot((float)s * 0.19f * ds, 0.355f * ds, 0, 0, 1.5707963f, 0), 0.062f * ds, 0.009f * ds, 5, 14, edge); /* the armhole */
+    }
+    if (denim) {
+      /* patches sewn on the back and the chest, safety pins at their corners */
+      static const float P1[3] = { 1.0f, 0.1f, 0.48f }, P2[3] = { 0.55f, 0.95f, 0.06f }, P3[3] = { 0.9f, 0.88f, 0.82f }, P4[3] = { 0.04f, 0.04f, 0.045f };
+      struct { float y, th, w, h, spin; const float *c; } P[] = {
+        { 0.36f, -1.5707963f, 0.15f, 0.08f, 0.05f, P4 }, { 0.37f, -1.5707963f, 0.11f, 0.045f, 0.05f, P1 }, { 0.3f, -2.25f, 0.05f, 0.05f, 0.3f, P2 },
+        { 0.31f, -0.9f, 0.05f, 0.045f, -0.25f, P3 }, { 0.3f, 1.5707963f + 0.75f, 0.045f, 0.045f, 0.2f, P2 }, { 0.26f, 1.5707963f - 0.72f, 0.04f, 0.05f, -0.15f, P1 },
+      };
+      for (int i = 0; i < 6; i++) {
+        t3_vec3 nn, p = torso_at(TR, NTR, P[i].y, P[i].th, off + (i == 1 ? 0.003f : 0), ds, &nn);
+        decal(&tm, p, nn, P[i].spin, P[i].w * ds, P[i].h * ds, 0.008f * ds, P[i].c);
+        if (i == 1) continue;
+        t3_vec3 q = torso_at(TR, NTR, P[i].y + P[i].h * 0.42f, P[i].th + 0.25f * P[i].w / 0.11f, off + 0.0035f, ds, &nn);
+        mb_tube(&tmet, q, v3add(q, v3(0.018f * ds, -0.004f * ds, 0)), 0.0028f * ds, 4, C_CHROME);
+      }
+    } else {
+      /* leather: a back patch in the neon, rows of pyramid studs over the yoke and down the front edges */
+      t3_vec3 nn, p = torso_at(TR, NTR, 0.372f, -1.5707963f, off, ds, &nn);
+      decal(&tm, p, nn, 0, 0.14f * ds, 0.055f * ds, 0.008f * ds, acc);
+      for (int row = 0; row < 2; row++) {
+        int n = row ? 9 : 11;
+        float y = row ? 0.417f : 0.394f, span = row ? 2.2f : 2.6f;
+        for (int i = 0; i < n; i++) {
+          float th = -1.5707963f + span * ((float)i / (float)(n - 1) - 0.5f);
+          t3_vec3 a = torso_at(TR, NTR, y, th, off - 0.003f, ds, &nn); /* a stud's foot sunk in the leather */
+          spike(&tmet, a, v3add(a, v3mul(nn, 0.014f * ds)), 0.009f * ds, 4, 1, C_CHROME);
+        }
+      }
+      for (int s = -1; s <= 1; s += 2)
+        for (int i = 0; i < 4; i++) {
+          t3_vec3 a = torso_at(TR, NTR, 0.12f + 0.075f * (float)i, 1.5707963f + (float)s * (gap + 0.12f), off - 0.003f, ds, &nn);
+          spike(&tmet, a, v3add(a, v3mul(nn, 0.013f * ds)), 0.008f * ds, 4, 1, C_CHROME);
+        }
+    }
+  }
+  /* shoulder pads: black leather plates over the shoulders, chrome spikes standing out of them */
+  if (vg->pads) {
+    for (int s = -1; s <= 1; s += 2) {
+      float sx = (float)s;
+      bool big = vg->pads == 2;
+      if (big && s < 0) continue; /* the big one is on the left alone */
+      float k = big ? 1.25f : 1.0f;
+      xf px = xf_rot(sx * 0.2f * ds, 0.408f * ds, 0, 0, 0, sx * -0.38f);
+      px.s = v3(0.078f * k * ds, 0.03f * k * ds, 0.088f * k * ds);
+      mb_geo(&tm, t3_sphere_geometry_new(1, 14, 8), px, leather);
+      if (big) {
+        /* a second plate under it, down the arm, edged in the neon */
+        xf p2 = xf_rot(sx * 0.255f * ds, 0.37f * ds, 0, 0, 0, sx * -0.8f);
+        p2.s = v3(0.07f * ds, 0.026f * ds, 0.09f * ds);
+        mb_geo(&tm, t3_sphere_geometry_new(1, 12, 7), p2, leather);
+        for (int i = 0; i < 8; i++) {
+          float a = 6.2831853f * (float)i / 8.0f;
+          t3_vec3 lp = xf_apply(&px, v3(0.72f * cosf(a), 0.66f, 0.72f * sinf(a)));
+          t3_vec3 up = t3_vec3_apply_quat(v3(0, 1, 0), px.q);
+          spike(&tmet, lp, v3add(lp, v3mul(up, 0.012f * ds)), 0.01f * ds, 4, 1, C_CHROME);
+        }
+        for (int i = 0; i < 2; i++) {
+          t3_vec3 a = xf_apply(&px, v3(0.15f, 0.9f, -0.35f + 0.7f * (float)i));
+          spike(&tmet, a, v3add(a, v3mul(v3norm(v3(sx * 0.55f, 1, 0)), 0.085f * ds)), 0.017f * ds, 6, 1, C_CHROME);
+        }
+      } else {
+        for (int i = 0; i < 3; i++) {
+          t3_vec3 a = xf_apply(&px, v3(0.1f, 0.85f, -0.5f + 0.5f * (float)i));
+          float len = (i == 1 ? 0.08f : 0.062f) * ds;
+          spike(&tmet, a, v3add(a, v3mul(v3norm(v3(sx * 0.6f, 1, (float)(i - 1) * 0.25f)), len)), 0.016f * ds, 6, 1, C_CHROME);
+        }
+      }
+    }
+  }
+  /* a chain across the chest, from the left shoulder down to the right hip, its links turned alternately */
+  if (vg->chain) {
+    const int NL = 11;
+    for (int i = 0; i < NL; i++) {
+      float u = (float)i / (float)(NL - 1);
+      float y = 0.4f - 0.3f * u, th = 1.5707963f - 0.62f + 1.2f * u;
+      /* a link flat on the body sits a tube's width out, one stood on its edge a link's radius (both just touching) */
+      float lo = (vg->jacket ? 0.014f : 0.0f) + (i & 1 ? 0.0f : 0.0125f);
+      t3_vec3 nn, p = torso_at(TR, NTR, y, th, lo, ds, &nn);
+      t3_vec3 q = torso_at(TR, NTR, y - 0.03f, th + 0.12f, lo, ds, NULL);
+      t3_vec3 along = v3norm(v3sub(q, p));
+      t3_vec3 axis = i & 1 ? nn : v3norm(v3cross(along, nn));
+      xf lx = { p, quat_from_to(v3(0, 0, 1), axis), { ds, ds, ds } };
+      mb_geo(&tmet, t3_torus_geometry_new(0.0125f, 0.0036f, 3, 6, 6.2831853f), lx, C_CHROME);
+    }
+  }
   t3_geometry *g = mb_done(&tm);
   add_mesh_to(r->torso, g, r->mat[S_DARK], true);
   t3_release(g);
-  /* head: a closed racing helmet, or (kinds 0 and 4) an open one with goggles and a dust wrap over the face */
+  g = mb_done(&tmet);
+  if (g) {
+    add_mesh_to(r->torso, g, r->mat[S_METAL], true);
+    t3_release(g);
+  }
+  /* head: a closed racing helmet; an open one with goggles and a wrap (or a bandana) over the face (kinds 0 and 4); or
+   * no helmet, the goggles over the hair (kind 5) */
   r->head = pivot_at(r->torso, v3(0, 0.595f * ds, 0));
-  bool open_face = vg->helmet == 0 || vg->helmet == 4;
+  bool bare = vg->helmet == 5, open_face = vg->helmet == 0 || vg->helmet == 4 || bare;
   mb hm = { .jit = 0.03f };
   float visor[3] = { 0.03f, 0.035f, 0.05f }, glint[3] = { 0.2f, 0.26f, 0.34f }, strap[3] = { 0.07f, 0.07f, 0.08f }, gframe[3] = { 0.11f, 0.11f, 0.12f };
+  float wrap[3] = { 0.05f, 0.05f, 0.055f };
   if (open_face) {
     mb_ballxyz(&hm, v3(0, -0.015f * ds, 0.03f * ds), v3(0.09f * ds, 0.105f * ds, 0.1f * ds), skin);
-    mb_ballxyz(&hm, v3(0, -0.058f * ds, 0.026f * ds), v3(0.093f * ds, 0.062f * ds, 0.095f * ds), (float[3]){ 0.2f, 0.18f, 0.15f }); /* a dull cloth dust wrap */
+    const float *wc = vg->bandana ? acc : wrap;
+    mb_ballxyz(&hm, v3(0, -0.058f * ds, 0.026f * ds), v3(0.093f * ds, 0.062f * ds, 0.095f * ds), wc); /* the wrap over the mouth */
+    if (vg->bandana) mb_ballxyz(&hm, v3(0, -0.105f * ds, 0.075f * ds), v3(0.05f * ds, 0.04f * ds, 0.03f * ds), wc); /* its point under the chin */
     mb_rbox(&hm, xf_at(0, 0.028f * ds, 0.1f * ds), 0.165f * ds, 0.06f * ds, 0.05f * ds, 0.024f * ds, 1, gframe);
     mb_ballxyz(&hm, v3(0.04f * ds, 0.028f * ds, 0.123f * ds), v3(0.033f * ds, 0.025f * ds, 0.012f * ds), visor);
     mb_ballxyz(&hm, v3(-0.04f * ds, 0.028f * ds, 0.123f * ds), v3(0.033f * ds, 0.025f * ds, 0.012f * ds), visor);
     mb_ballxyz(&hm, v3(0.038f * ds, 0.038f * ds, 0.133f * ds), v3(0.012f * ds, 0.006f * ds, 0.004f * ds), glint);
     mb_ballxyz(&hm, v3(-0.042f * ds, 0.038f * ds, 0.133f * ds), v3(0.012f * ds, 0.006f * ds, 0.004f * ds), glint);
-    mb_torus(&hm, xf_rot(0, 0.028f * ds, 0.004f * ds, 1.5707963f, 0, 0), 0.112f * ds, 0.007f * ds, 16, 4, strap); /* the goggle strap */
+    mb_torus(&hm, xf_rot(0, 0.028f * ds, 0.004f * ds, 1.5707963f, 0, 0), (bare ? 0.1f : 0.112f) * ds, 0.007f * ds, 16, 4, strap); /* the goggle strap */
   } else {
     /* the visor: a dark band across the front, a strip of sky along its top */
     mb_ballxyz(&hm, v3(0, 0.012f * ds, 0.018f * ds), v3(0.107f * ds, 0.044f * ds, 0.127f * ds), visor);
     mb_ballxyz(&hm, v3(0, 0.038f * ds, 0.045f * ds), v3(0.082f * ds, 0.009f * ds, 0.1f * ds), glint);
   }
-  mb_torus(&hm, xf_rot(0, -0.112f * ds, -0.006f * ds, 1.5707963f, 0, 0), 0.08f * ds, 0.014f * ds, 12, 5, under); /* the helmet's neck roll */
+  if (!bare) mb_torus(&hm, xf_rot(0, -0.112f * ds, -0.006f * ds, 1.5707963f, 0, 0), 0.08f * ds, 0.014f * ds, 12, 5, under); /* the helmet's neck roll */
+  /* the hair: a mohawk up the middle of an open helmet, or liberty spikes off a bare head */
+  if (vg->hair == 1) {
+    for (int i = 0; i < 7; i++) {
+      float ph = 0.85f - 0.32f * (float)i; /* from the brow back over the crown to the nape */
+      t3_vec3 a = v3(0, (0.105f * cosf(ph) - 0.002f) * ds, (-0.008f + 0.118f * sinf(ph)) * ds);
+      float pd = ph * 0.75f - 0.3f, len = (0.08f + 0.045f * sinf(PI * (float)i / 6.0f)) * ds;
+      spike(&hm, a, v3add(a, v3(0, cosf(pd) * len, sinf(pd) * len)), 0.036f * ds, 6, 0.5f, acc); /* thick enough to read from behind */
+    }
+  } else if (vg->hair == 2) {
+    float root[3];
+    rgb_mul(root, acc, 0.55f);
+    mb_ballxyz(&hm, v3(0, 0.03f * ds, -0.01f * ds), v3(0.094f * ds, 0.09f * ds, 0.104f * ds), root);
+    /* spikes round the crown and over the back, none down over the goggles: the cage's top rails stay clear */
+    static const float LS[][3] = { { 0, 0.12f, 0.15f }, { 0.6f, 0.8f, 0.14f }, { 1.2f, 0.62f, 0.13f }, { 1.9f, 0.55f, 0.12f }, { 2.5f, 0.5f, 0.12f },
+                                   { 3.14159f, 0.55f, 0.12f }, { -0.6f, 0.8f, 0.14f }, { -1.2f, 0.62f, 0.13f }, { -1.9f, 0.55f, 0.12f },
+                                   { -2.5f, 0.5f, 0.12f } }; /* the front and side ones steeper and shorter: they clear the cage's top rails as the driver leans */
+    for (int i = 0; i < 10; i++) {
+      float az = LS[i][0], el = LS[i][1], len = LS[i][2] * ds; /* az 0 = straight back, el from the vertical */
+      t3_vec3 d = v3(sinf(az) * sinf(el), cosf(el), -cosf(az) * sinf(el));
+      t3_vec3 a = v3add(v3(0, 0.03f * ds, -0.01f * ds), v3(d.x * 0.08f * ds, d.y * 0.075f * ds, d.z * 0.09f * ds));
+      spike(&hm, a, v3add(a, v3mul(d, len)), 0.024f * ds, 5, 1, acc);
+    }
+  }
+  /* the crest: a row of spikes, a swept fin, or a pair of horns, in the neon */
+  if (vg->crest == 1) {
+    /* black spikes standing out all over the crown (a mohawk is a ridge; this is a burr), whatever the kart's paint */
+    static const float SPK[7][4] = { { 0, 1, 0.05f, 0.095f }, { 0.72f, 0.69f, 0, 0.078f }, { -0.72f, 0.69f, 0, 0.078f }, { 0.42f, 0.62f, -0.66f, 0.072f },
+                                     { -0.42f, 0.62f, -0.66f, 0.072f }, { 0, 0.55f, -0.84f, 0.07f }, { 0, 0.85f, 0.53f, 0.07f } };
+    static const float INK[3] = { 0.045f, 0.04f, 0.04f };
+    for (int i = 0; i < 7; i++) {
+      t3_vec3 d = v3norm(v3(SPK[i][0], SPK[i][1], SPK[i][2]));
+      t3_vec3 a = v3(d.x * 0.1f * ds, (0.008f + d.y * 0.1f) * ds, d.z * 0.115f * ds);
+      spike(&hm, a, v3add(a, v3mul(d, (SPK[i][3] + 0.02f) * ds)), 0.022f * ds, 6, 1, INK);
+    }
+  } else if (vg->crest == 2) {
+    mb_ballxyz(&hm, v3(0, 0.112f * ds, -0.012f * ds), v3(0.012f * ds, 0.034f * ds, 0.128f * ds), acc);
+    for (int i = 0; i < 5; i++) {
+      float ph = 0.7f - 0.36f * (float)i;
+      t3_vec3 a = v3(0, 0.105f * cosf(ph) * ds, 0.12f * sinf(ph) * ds);
+      float pd = ph * 0.6f - 0.75f, len = (0.12f + 0.025f * (float)(i < 3 ? i : 4 - i)) * ds;
+      spike(&hm, a, v3add(a, v3(0, cosf(pd) * len, sinf(pd) * len)), 0.05f * ds, 6, 0.24f, acc);
+    }
+  } else if (vg->crest == 3) {
+    for (int s = -1; s <= 1; s += 2) {
+      float sx = (float)s;
+      t3_vec3 a = v3(sx * 0.07f * ds, 0.09f * ds, 0.005f * ds), m = v3(sx * 0.118f * ds, 0.148f * ds, 0.012f * ds), t = v3(sx * 0.125f * ds, 0.215f * ds, 0.03f * ds);
+      mb_tube_cap(&hm, a, m, 0.026f * ds, 0.017f * ds, 8, acc);
+      mb_ball(&hm, m, 0.0172f * ds, acc);
+      spike(&hm, m, t, 0.017f * ds, 8, 1, acc);
+    }
+  }
+  /* stickers over the shell: the league's colours, slapped on at angles (none over the face or the visor) */
+  if (vg->stickers) {
+    static const float SC[6][3] = { { 1.0f, 0.1f, 0.48f }, { 0.55f, 0.95f, 0.06f }, { 0.04f, 0.78f, 0.95f }, { 0.92f, 0.9f, 0.84f }, { 0.98f, 0.88f, 0.04f }, { 0.04f, 0.04f, 0.045f } };
+    /* (height on the shell, angle round it: -pi/2 the back, pi/2 the face; the turn of the sticker) */
+    static const float ST[8][3] = { { 0.065f, -1.57f, 0.3f }, { 0.005f, -0.9f, -0.4f }, { 0.02f, -2.3f, 0.5f }, { 0.035f, 0.12f, 0.2f },
+                                    { 0.02f, 3.02f, -0.3f }, { 0.095f, 0.65f, 0.6f }, { 0.095f, 2.5f, -0.2f }, { -0.035f, -1.57f, 0.9f } };
+    const body_ring *HR = open_face ? HR_OPEN : HR_CLOSED;
+    int nhr = open_face ? NHR(HR_OPEN) : NHR(HR_CLOSED);
+    for (int i = 0; i < 8; i++) {
+      t3_vec3 nn, p = torso_at(HR, nhr, ST[i][0], ST[i][1], -0.0005f, ds, &nn); /* sunk a little: flat on a round shell */
+      decal(&hm, p, nn, ST[i][2], (0.04f + 0.008f * (float)(i % 3)) * ds, (0.028f + 0.006f * (float)(i % 2)) * ds, 0.006f * ds, SC[(i + vg->helmet) % 6]);
+    }
+  }
   g = mb_done(&hm);
   add_mesh_to(r->head, g, r->mat[S_DARK], true);
   t3_release(g);
   /* the shell, in the kart's paint */
   mb pm = { 0 };
-  float hp[3] = { 1, 1, 1 }, hdark[3] = { 0.16f, 0.16f, 0.17f }, hstripe[3] = { 0.42f, 0.42f, 0.44f };
-  if (open_face) {
-    const body_ring HR[] = {
-      { -0.05f, 0.106f, 0.116f, -0.018f, 2.2f, hp }, { 0.0f, 0.117f, 0.128f, -0.012f, 2.2f, hp }, { 0.05f, 0.116f, 0.13f, -0.004f, 2.2f, hp },
-      { 0.09f, 0.098f, 0.112f, 0, 2.1f, hp }, { 0.115f, 0.066f, 0.076f, 0, 2, hp }, { 0.127f, 0.024f, 0.028f, 0, 2, hp },
-    };
-    body_rings(&pm, HR, sizeof HR / sizeof HR[0], NULL, ds);
+  const float *hp = HP;
+  float hdark[3] = { 0.16f, 0.16f, 0.17f }, hstripe[3] = { 0.42f, 0.42f, 0.44f };
+  if (bare) {
+  } else if (open_face) {
+    body_rings(&pm, HR_OPEN, NHR(HR_OPEN), NULL, ds);
   } else {
-    const body_ring HR[] = {
-      { -0.105f, 0.082f, 0.094f, 0, 2.2f, hp }, { -0.07f, 0.105f, 0.126f, 0.01f, 2.3f, hp }, { -0.025f, 0.113f, 0.133f, 0.006f, 2.3f, hp },
-      { 0.03f, 0.117f, 0.135f, 0, 2.2f, hp }, { 0.075f, 0.105f, 0.122f, -0.002f, 2.1f, hp }, { 0.105f, 0.072f, 0.086f, -0.004f, 2, hp }, { 0.122f, 0.026f, 0.03f, -0.004f, 2, hp },
-    };
-    body_rings(&pm, HR, sizeof HR / sizeof HR[0], NULL, ds);
+    body_rings(&pm, HR_CLOSED, NHR(HR_CLOSED), NULL, ds);
     mb_ballxyz(&pm, v3(0, -0.066f * ds, 0.084f * ds), v3(0.084f * ds, 0.04f * ds, 0.062f * ds), hp); /* the chin bar */
     for (int s = -1; s <= 1; s += 2) mb_ballxyz(&pm, v3((float)s * 0.113f * ds, 0.012f * ds, 0.03f * ds), v3(0.009f * ds, 0.016f * ds, 0.016f * ds), hdark); /* visor pivots */
   }
-  /* what you see from behind: a stripe over the crown */
-  mb_ballxyz(&pm, v3(0, 0.03f * ds, -0.006f * ds), v3(0.024f * ds, 0.102f * ds, 0.136f * ds), hstripe);
-  if (vg->helmet == 1) {
-    mb_rbox(&pm, xf_at(0, 0.11f * ds, -0.006f * ds), 0.016f * ds, 0.032f * ds, 0.17f * ds, 0.008f * ds, 1, hp); /* a low armoured ridge */
-  } else if (vg->helmet == 2) {
-    /* a peak, as off-road helmets have */
-    mb_rbox(&pm, xf_at(0, 0.092f * ds, 0.135f * ds), 0.17f * ds, 0.012f * ds, 0.11f * ds, 0.005f * ds, 1, hp);
-  } else if (vg->helmet == 3) {
-    mb_rbox(&pm, xf_at(0, 0.098f * ds, -0.118f * ds), 0.13f * ds, 0.012f * ds, 0.03f * ds, 0.005f * ds, 1, hp); /* a small spoiler */
-  }
+  /* what you see from behind: a sprayed stripe over the crown (the mohawk and the fin stand there instead) */
+  if (!bare && !vg->hair && vg->crest != 2) mb_ballxyz(&pm, v3(0, 0.03f * ds, -0.006f * ds), v3(0.024f * ds, 0.102f * ds, 0.136f * ds), hstripe);
   g = mb_done(&pm);
-  add_mesh_to(r->head, g, r->mat[S_PAINT], true);
-  t3_release(g);
+  if (g) {
+    add_mesh_to(r->head, g, r->mat[S_PAINT], true);
+    t3_release(g);
+  }
   /* the scarf trailing back from the neck */
   {
     t3_object *par = r->torso;
@@ -720,6 +970,17 @@ static void driver_build(kart_rig *r, const veh_geo *vg, t3_object *body) {
   mb_tube_cap(&fa, v3(0, -0.5f, 0), v3(0, 0.26f, 0), 0.039f * ds, 0.03f * ds, 10, su);
   mb_tube_cap(&fa, v3(0, 0.26f, 0), v3(0, 0.5f, 0), 0.033f * ds, 0.031f * ds, 10, glove); /* the glove's cuff */
   mb_ballxyz(&fa, v3(0, -0.5f, 0), v3(0.041f * ds, 0.041f * ds / seg_l, 0.041f * ds), su); /* the elbow */
+  if (vg->cuffs) {
+    /* a studded leather wrist cuff over the glove's (the studs matte: the arms are one cloth and leather draw) */
+    mb_tube_cap(&fa, v3(0, 0.1f, 0), v3(0, 0.3f, 0), 0.04f * ds, 0.038f * ds, 10, leather);
+    /* pyramid studs: an octahedron half in the cuff, its y squeezed by the arm's stretch (seg_l) undone */
+    for (int row = 0; row < 2; row++)
+      for (int i = 0; i < 6; i++) {
+        float a = 6.2831853f * ((float)i + 0.5f * (float)row) / 6.0f, rr = 0.039f * ds;
+        xf sx = { v3(cosf(a) * rr, 0.15f + 0.1f * (float)row, sinf(a) * rr), t3_quat_from_axis_angle(v3(0, 1, 0), -a), v3(0.01f * ds, 0.008f * ds / seg_l, 0.008f * ds) };
+        mb_geo(&fa, t3_sphere_geometry_new(1, 4, 2), sx, stud_grey);
+      }
+  }
   t3_geometry *fg = mb_done(&fa);
   /* a gloved fist round the wheel: the back of the hand, four knuckles, a thumb */
   mb hd = { 0 };
@@ -1104,4 +1365,407 @@ void kart_build(kart_model *m, int veh, int colour) {
   m->body = r.body;
   for (int i = 0; i < 4; i++) m->wheel[i] = r.wheel[i];
   rig_free(&r); /* the objects keep what they use */
+}
+
+/* what a kart costs to draw: the meshes (draws) and triangles of its near version (with the instanced parts, the hidden
+ * part objects left out) and of its merged far version (dev aid: the debug command `kcost`) */
+typedef struct cost_ctx {
+  int draws, tris;
+} cost_ctx;
+static void cost_visit(t3_object *o, void *ud) {
+  cost_ctx *c = ud;
+  if ((o->type != T3_MESH && o->type != T3_INSTANCED_MESH) || !o->layers) return;
+  const t3_geometry *g = ((t3_mesh *)o)->geometry;
+  if (!g) return;
+  int n = g->index ? g->index->count / 3 : g->attributes[T3_ATTR_POSITION]->count / 3;
+  c->draws++;
+  c->tris += n * (o->type == T3_INSTANCED_MESH ? ((t3_instanced_mesh *)o)->count : 1);
+}
+void rig_cost(kart_rig *r, int out[4]) {
+  cost_ctx n = { 0 }, f = { 0 };
+  if (r->near) t3_object_traverse(r->near, cost_visit, &n);
+  if (r->far) t3_object_traverse(r->far, cost_visit, &f);
+  out[0] = n.draws, out[1] = n.tris, out[2] = f.draws, out[3] = f.tris;
+}
+
+/* ── the float check (dev aid: the debug command `kfloat`) ──────────────
+ * A kart at rest as its merged far version: every primitive (a connected run of triangles) touches another when a vertex
+ * of one lies within tol of a triangle of the other or an edge of one passes through a triangle of the other. Touching
+ * parts are joined; every part not joined, through others, to the biggest one (the body) floats. */
+typedef struct fc_part {
+  int t0, nt, slot;
+  float lo[3], hi[3];
+} fc_part;
+typedef struct fc_ctx {
+  float *p;
+  int *tri, *tcomp, nv, nt;
+} fc_ctx;
+
+static int uf_find(int *u, int i) {
+  while (u[i] != i) u[i] = u[u[i]], i = u[i];
+  return i;
+}
+static float pt_tri_d2(t3_vec3 p, t3_vec3 a, t3_vec3 b, t3_vec3 c) {
+  /* the closest point on triangle abc to p (Ericson, Real-Time Collision Detection 5.1.5) */
+  t3_vec3 ab = v3sub(b, a), ac = v3sub(c, a), ap = v3sub(p, a), q;
+  float d1 = v3dot(ab, ap), d2 = v3dot(ac, ap);
+  if (d1 <= 0 && d2 <= 0) q = a;
+  else {
+    t3_vec3 bp = v3sub(p, b);
+    float d3 = v3dot(ab, bp), d4 = v3dot(ac, bp);
+    if (d3 >= 0 && d4 <= d3) q = b;
+    else {
+      float vc = d1 * d4 - d3 * d2;
+      if (vc <= 0 && d1 >= 0 && d3 <= 0) q = v3add(a, v3mul(ab, d1 / (d1 - d3)));
+      else {
+        t3_vec3 cp = v3sub(p, c);
+        float d5 = v3dot(ab, cp), d6 = v3dot(ac, cp);
+        if (d6 >= 0 && d5 <= d6) q = c;
+        else {
+          float vb = d5 * d2 - d1 * d6;
+          if (vb <= 0 && d2 >= 0 && d6 <= 0) q = v3add(a, v3mul(ac, d2 / (d2 - d6)));
+          else {
+            float va = d3 * d6 - d5 * d4;
+            if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) q = v3add(b, v3mul(v3sub(c, b), (d4 - d3) / ((d4 - d3) + (d5 - d6))));
+            else {
+              float den = 1.0f / (va + vb + vc);
+              q = v3add(a, v3add(v3mul(ab, vb * den), v3mul(ac, vc * den)));
+            }
+          }
+        }
+      }
+    }
+  }
+  t3_vec3 d = v3sub(p, q);
+  return v3dot(d, d);
+}
+static bool seg_tri(t3_vec3 p0, t3_vec3 p1, t3_vec3 a, t3_vec3 b, t3_vec3 c) {
+  t3_vec3 d = v3sub(p1, p0), e1 = v3sub(b, a), e2 = v3sub(c, a), h = v3cross(d, e2);
+  float det = v3dot(e1, h);
+  if (fabsf(det) < 1e-12f) return false;
+  float f = 1.0f / det;
+  t3_vec3 s = v3sub(p0, a);
+  float u = f * v3dot(s, h);
+  if (u < 0 || u > 1) return false;
+  t3_vec3 q = v3cross(s, e1);
+  float v = f * v3dot(d, q);
+  if (v < 0 || u + v > 1) return false;
+  float t = f * v3dot(e2, q);
+  return t >= 0 && t <= 1;
+}
+static t3_vec3 fc_v(const fc_ctx *c, int i) { return v3(c->p[i * 3], c->p[i * 3 + 1], c->p[i * 3 + 2]); }
+/* does part A touch part B (A's vertices near B's triangles, or A's edges through them) */
+static bool fc_touch1(const fc_ctx *c, const int *order, const fc_part *A, const fc_part *B, float tol2) {
+  for (int i = 0; i < A->nt; i++) {
+    const int *ta = &c->tri[order[A->t0 + i] * 3];
+    for (int k = 0; k < 3; k++) {
+      t3_vec3 p = fc_v(c, ta[k]), p1 = fc_v(c, ta[(k + 1) % 3]);
+      if (p.x < B->lo[0] - 0.01f || p.y < B->lo[1] - 0.01f || p.z < B->lo[2] - 0.01f || p.x > B->hi[0] + 0.01f || p.y > B->hi[1] + 0.01f || p.z > B->hi[2] + 0.01f) {
+        /* an edge can still cross B with both ends outside its box: only skip the edge when the far end is out on the same side */
+        if ((p.x < B->lo[0] && p1.x < B->lo[0]) || (p.x > B->hi[0] && p1.x > B->hi[0]) || (p.y < B->lo[1] && p1.y < B->lo[1]) ||
+            (p.y > B->hi[1] && p1.y > B->hi[1]) || (p.z < B->lo[2] && p1.z < B->lo[2]) || (p.z > B->hi[2] && p1.z > B->hi[2]))
+          continue;
+        for (int j = 0; j < B->nt; j++) {
+          const int *tb = &c->tri[order[B->t0 + j] * 3];
+          if (seg_tri(p, p1, fc_v(c, tb[0]), fc_v(c, tb[1]), fc_v(c, tb[2]))) return true;
+        }
+        continue;
+      }
+      for (int j = 0; j < B->nt; j++) {
+        const int *tb = &c->tri[order[B->t0 + j] * 3];
+        t3_vec3 a = fc_v(c, tb[0]), b = fc_v(c, tb[1]), d = fc_v(c, tb[2]);
+        if (pt_tri_d2(p, a, b, d) <= tol2 || seg_tri(p, p1, a, b, d)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+int rig_floatcheck(kart_rig *r, float tol, bool driver_only, char *out, int outn) {
+  /* gather the far version: one vertex and triangle list, the slot of each triangle */
+  fc_ctx c = { 0 };
+  int cap_v = 0, cap_t = 0;
+  int *tslot = NULL;
+  if (!r->far) return -1;
+  for (int ci = 0; ci < r->far->child_count; ci++) {
+    t3_object *o = r->far->children[ci];
+    if (o->type != T3_MESH) continue;
+    t3_mesh *me = (t3_mesh *)o;
+    const t3_geometry *g = me->geometry;
+    int slot = -1;
+    for (int i = 0; i < S_COUNT; i++)
+      if (me->materials[0] == r->mat[i]) slot = i;
+    const t3_attribute *P = g->attributes[T3_ATTR_POSITION];
+    int base = c.nv, nt = g->index ? g->index->count / 3 : P->count / 3;
+    if (c.nv + P->count > cap_v) cap_v = (c.nv + P->count) * 2, c.p = realloc(c.p, sizeof(float) * 3 * (size_t)cap_v);
+    if (c.nt + nt > cap_t) cap_t = (c.nt + nt) * 2, c.tri = realloc(c.tri, sizeof(int) * 3 * (size_t)cap_t), tslot = realloc(tslot, sizeof(int) * (size_t)cap_t);
+    memcpy(c.p + c.nv * 3, P->array, sizeof(float) * 3 * (size_t)P->count);
+    for (int i = 0; i < nt * 3; i++) {
+      int ix = g->index ? (g->index->type == T3_UINT16 ? ((const uint16_t *)g->index->array)[i] : (int)((const uint32_t *)g->index->array)[i]) : i;
+      c.tri[c.nt * 3 + i] = base + ix;
+    }
+    for (int i = 0; i < nt; i++) tslot[c.nt + i] = slot;
+    c.nv += P->count, c.nt += nt;
+  }
+  /* parts: triangles joined through shared vertices */
+  int *u = malloc(sizeof(int) * (size_t)c.nv);
+  for (int i = 0; i < c.nv; i++) u[i] = i;
+  for (int t = 0; t < c.nt; t++)
+    for (int k = 1; k < 3; k++) {
+      int a = uf_find(u, c.tri[t * 3]), b = uf_find(u, c.tri[t * 3 + k]);
+      if (a != b) u[a] = b;
+    }
+  int *pid = malloc(sizeof(int) * (size_t)c.nv), np = 0;
+  for (int i = 0; i < c.nv; i++) pid[i] = -1;
+  int *tp = malloc(sizeof(int) * (size_t)c.nt);
+  for (int t = 0; t < c.nt; t++) {
+    int root = uf_find(u, c.tri[t * 3]);
+    if (pid[root] < 0) pid[root] = np++;
+    tp[t] = pid[root];
+  }
+  fc_part *pa = calloc((size_t)np, sizeof *pa);
+  for (int i = 0; i < np; i++) pa[i].lo[0] = pa[i].lo[1] = pa[i].lo[2] = 1e9f, pa[i].hi[0] = pa[i].hi[1] = pa[i].hi[2] = -1e9f;
+  for (int t = 0; t < c.nt; t++) pa[tp[t]].nt++;
+  int *order = malloc(sizeof(int) * (size_t)c.nt), acc = 0;
+  for (int i = 0; i < np; i++) pa[i].t0 = acc, acc += pa[i].nt, pa[i].nt = 0;
+  for (int t = 0; t < c.nt; t++) {
+    fc_part *q = &pa[tp[t]];
+    order[q->t0 + q->nt++] = t;
+    q->slot = tslot[t];
+    for (int k = 0; k < 3; k++)
+      for (int a = 0; a < 3; a++) {
+        float v = c.p[c.tri[t * 3 + k] * 3 + a];
+        q->lo[a] = fminf(q->lo[a], v), q->hi[a] = fmaxf(q->hi[a], v);
+      }
+  }
+  /* join touching parts */
+  int *g = malloc(sizeof(int) * (size_t)np);
+  for (int i = 0; i < np; i++) g[i] = i;
+  float tol2 = tol * tol;
+  for (int i = 0; i < np; i++)
+    for (int j = i + 1; j < np; j++) {
+      if (uf_find(g, i) == uf_find(g, j)) continue;
+      bool ov = true;
+      for (int a = 0; a < 3; a++) ov = ov && pa[i].lo[a] <= pa[j].hi[a] + tol && pa[j].lo[a] <= pa[i].hi[a] + tol;
+      if (!ov) continue;
+      if (fc_touch1(&c, order, &pa[i], &pa[j], tol2) || fc_touch1(&c, order, &pa[j], &pa[i], tol2)) g[uf_find(g, i)] = uf_find(g, j);
+    }
+  int big = 0;
+  for (int i = 1; i < np; i++)
+    if (pa[i].nt > pa[big].nt) big = i;
+  int rootb = uf_find(g, big), nfloat = 0, w = 0;
+  /* the driver's box: from under the seat to over the helmet, the knees and boots in front */
+  const veh_geo *vg = r->vg;
+  float ds = vg->driver_scale;
+  float dlo[3] = { -0.42f, vg->seat.y - 0.2f, vg->seat.z - 0.3f }, dhi[3] = { 0.42f, vg->seat.y + 1.05f * ds, vg->seat.z + 0.62f * ds };
+  w += snprintf(out + w, (size_t)(outn - w), "\"parts\":%d,\"floating\":[", np);
+  for (int i = 0; i < np; i++) {
+    if (uf_find(g, i) == rootb) continue;
+    float cx[3];
+    for (int a = 0; a < 3; a++) cx[a] = (pa[i].lo[a] + pa[i].hi[a]) * 0.5f;
+    if (driver_only && (cx[0] < dlo[0] || cx[0] > dhi[0] || cx[1] < dlo[1] || cx[1] > dhi[1] || cx[2] < dlo[2] || cx[2] > dhi[2])) continue;
+    if (nfloat < 40 && w < outn - 120)
+      w += snprintf(out + w, (size_t)(outn - w), "%s{\"slot\":%d,\"tris\":%d,\"at\":[%.3f,%.3f,%.3f]}", nfloat ? "," : "", pa[i].slot, pa[i].nt,
+                    (pa[i].lo[0] + pa[i].hi[0]) * 0.5f, (pa[i].lo[1] + pa[i].hi[1]) * 0.5f, (pa[i].lo[2] + pa[i].hi[2]) * 0.5f);
+    nfloat++;
+  }
+  if (w < outn - 2) w += snprintf(out + w, (size_t)(outn - w), "]");
+  free(c.p), free(c.tri), free(tslot), free(u), free(pid), free(tp), free(pa), free(order), free(g);
+  return nfloat;
+}
+
+void rig_spike_lift(float metres) { spike_lift = metres; }
+
+/* ── the clip check (dev aid: the debug command `kclip`) ────────────────
+ * While a kart is driven, every part of its driver's torso and head (posed as drawn) is tested each sampled frame
+ * against the kart's own paint and metal (the cage, hoops, engine, panels) and the steering wheel: a part whose edges
+ * pass through one of their triangles, or theirs through it, clips. The arms and the legs are left out (the hands hold
+ * the wheel, the legs sit in the tub); the seat is cloth and vinyl (S_DARK) and is left out with them. */
+typedef struct cl_part {
+  int obj, t0, nt, hits, slot, last;
+  t3_vec3 rest;
+} cl_part;
+static struct {
+  kart_rig *r;
+  int frame, every, samples;
+  float *V;   /* driver vertices, local to their object (0 torso, 1 head) */
+  int *vobj, nv, *T, nt;
+  cl_part *P;
+  int np;
+  float *K;   /* kit triangles in body space (9 floats), with a slot and a box (6 floats) */
+  int *kslot, nk, nk_static;
+  float *KB;
+  const t3_geometry *sw;
+  float *W;
+} CL;
+
+static void cl_free(void) {
+  free(CL.V), free(CL.vobj), free(CL.T), free(CL.P), free(CL.K), free(CL.kslot), free(CL.KB), free(CL.W);
+  memset(&CL, 0, sizeof CL);
+}
+static void cl_add_geo(const t3_geometry *g, int obj) {
+  const t3_attribute *P = g->attributes[T3_ATTR_POSITION];
+  int nt = g->index ? g->index->count / 3 : P->count / 3, base = CL.nv;
+  CL.V = realloc(CL.V, sizeof(float) * 3 * (size_t)(CL.nv + P->count));
+  CL.vobj = realloc(CL.vobj, sizeof(int) * (size_t)(CL.nv + P->count));
+  memcpy(CL.V + CL.nv * 3, P->array, sizeof(float) * 3 * (size_t)P->count);
+  for (int i = 0; i < P->count; i++) CL.vobj[CL.nv + i] = obj;
+  CL.nv += P->count;
+  /* parts: triangles joined through shared vertices */
+  int *u = malloc(sizeof(int) * (size_t)P->count), *pid = malloc(sizeof(int) * (size_t)P->count);
+  for (int i = 0; i < P->count; i++) u[i] = i, pid[i] = -1;
+  int *ix = malloc(sizeof(int) * 3 * (size_t)nt);
+  for (int i = 0; i < nt * 3; i++)
+    ix[i] = g->index ? (g->index->type == T3_UINT16 ? ((const uint16_t *)g->index->array)[i] : (int)((const uint32_t *)g->index->array)[i]) : i;
+  for (int t = 0; t < nt; t++)
+    for (int k = 1; k < 3; k++) {
+      int a = uf_find(u, ix[t * 3]), b = uf_find(u, ix[t * 3 + k]);
+      if (a != b) u[a] = b;
+    }
+  /* triangles sorted by part */
+  int np0 = CL.np;
+  for (int t = 0; t < nt; t++) {
+    int root = uf_find(u, ix[t * 3]);
+    if (pid[root] < 0) {
+      pid[root] = CL.np++;
+      CL.P = realloc(CL.P, sizeof(cl_part) * (size_t)CL.np);
+      CL.P[CL.np - 1] = (cl_part){ .obj = obj, .slot = -1, .last = -1 };
+    }
+  }
+  CL.T = realloc(CL.T, sizeof(int) * 3 * (size_t)(CL.nt + nt));
+  for (int p = np0; p < CL.np; p++) {
+    CL.P[p].t0 = CL.nt;
+    t3_vec3 c = { 0, 0, 0 };
+    int nc = 0;
+    for (int t = 0; t < nt; t++)
+      if (pid[uf_find(u, ix[t * 3])] == p) {
+        for (int k = 0; k < 3; k++) {
+          int vi = base + ix[t * 3 + k];
+          CL.T[CL.nt * 3 + k] = vi;
+          c = v3add(c, v3(CL.V[vi * 3], CL.V[vi * 3 + 1], CL.V[vi * 3 + 2])), nc++;
+        }
+        CL.nt++;
+      }
+    CL.P[p].nt = CL.nt - CL.P[p].t0;
+    CL.P[p].rest = v3mul(c, 1.0f / (float)(nc ? nc : 1));
+  }
+  free(u), free(pid), free(ix);
+}
+static void cl_add_kit(const t3_geometry *g, int slot, const t3_mat4 *m) {
+  if (!g) return;
+  const t3_attribute *P = g->attributes[T3_ATTR_POSITION];
+  const float *p = P->array;
+  int nt = g->index ? g->index->count / 3 : P->count / 3;
+  CL.K = realloc(CL.K, sizeof(float) * 9 * (size_t)(CL.nk + nt));
+  CL.KB = realloc(CL.KB, sizeof(float) * 6 * (size_t)(CL.nk + nt));
+  CL.kslot = realloc(CL.kslot, sizeof(int) * (size_t)(CL.nk + nt));
+  for (int t = 0; t < nt; t++) {
+    float *k = &CL.K[(CL.nk + t) * 9], *b = &CL.KB[(CL.nk + t) * 6];
+    for (int c = 0; c < 3; c++) {
+      int i = t * 3 + c;
+      int vi = g->index ? (g->index->type == T3_UINT16 ? ((const uint16_t *)g->index->array)[i] : (int)((const uint32_t *)g->index->array)[i]) : i;
+      float x = p[vi * 3], y = p[vi * 3 + 1], z = p[vi * 3 + 2];
+      if (m) {
+        const float *e = m->e;
+        float X = e[0] * x + e[4] * y + e[8] * z + e[12], Y = e[1] * x + e[5] * y + e[9] * z + e[13], Z = e[2] * x + e[6] * y + e[10] * z + e[14];
+        x = X, y = Y, z = Z;
+      }
+      k[c * 3] = x, k[c * 3 + 1] = y, k[c * 3 + 2] = z;
+    }
+    for (int a = 0; a < 3; a++) {
+      b[a] = fminf(k[a], fminf(k[3 + a], k[6 + a]));
+      b[3 + a] = fmaxf(k[a], fmaxf(k[3 + a], k[6 + a]));
+    }
+    CL.kslot[CL.nk + t] = slot;
+  }
+  CL.nk += nt;
+}
+
+void rig_clip_start(kart_rig *r, int every) {
+  cl_free();
+  if (!r || !r->torso || !r->head) return;
+  CL.r = r, CL.every = every > 0 ? every : 4;
+  t3_object *objs[2] = { r->torso, r->head };
+  for (int o = 0; o < 2; o++)
+    for (int i = 0; i < objs[o]->child_count; i++) {
+      t3_object *c = objs[o]->children[i];
+      if (c->type == T3_MESH && ((t3_mesh *)c)->geometry) cl_add_geo(((t3_mesh *)c)->geometry, o);
+    }
+  CL.W = malloc(sizeof(float) * 3 * (size_t)CL.nv);
+  const veh_geo *vg = r->vg;
+  cl_add_kit(vg->g[S_PAINT], S_PAINT, NULL);
+  cl_add_kit(vg->g[S_PAINT2], S_PAINT2, NULL);
+  cl_add_kit(vg->g[S_METAL], S_METAL, NULL);
+  CL.nk_static = CL.nk;
+  for (int i = 0; r->steer_wheel && i < r->steer_wheel->child_count; i++)
+    if (r->steer_wheel->children[i]->type == T3_MESH) CL.sw = ((t3_mesh *)r->steer_wheel->children[i])->geometry;
+}
+
+static t3_mat4 obj_local(const t3_object *o) {
+  t3_mat4 m;
+  t3_mat4_compose(&m, o->position, o->quaternion, o->scale);
+  return m;
+}
+static bool cl_tri_hit(const float *a, const float *b) {
+  /* the edges of each triangle through the other */
+  for (int k = 0; k < 3; k++) {
+    t3_vec3 p0 = v3(a[k * 3], a[k * 3 + 1], a[k * 3 + 2]), p1 = v3(a[(k + 1) % 3 * 3], a[(k + 1) % 3 * 3 + 1], a[(k + 1) % 3 * 3 + 2]);
+    if (seg_tri(p0, p1, v3(b[0], b[1], b[2]), v3(b[3], b[4], b[5]), v3(b[6], b[7], b[8]))) return true;
+    p0 = v3(b[k * 3], b[k * 3 + 1], b[k * 3 + 2]), p1 = v3(b[(k + 1) % 3 * 3], b[(k + 1) % 3 * 3 + 1], b[(k + 1) % 3 * 3 + 2]);
+    if (seg_tri(p0, p1, v3(a[0], a[1], a[2]), v3(a[3], a[4], a[5]), v3(a[6], a[7], a[8]))) return true;
+  }
+  return false;
+}
+
+void rig_clip_sample(kart_rig *r) {
+  if (CL.r != r || !CL.np) return;
+  if (CL.frame++ % CL.every) return;
+  CL.samples++;
+  t3_mat4 mt = obj_local(r->torso), mh0 = obj_local(r->head), mh;
+  t3_mat4_multiply(&mh, &mt, &mh0);
+  for (int i = 0; i < CL.nv; i++) {
+    const float *e = CL.vobj[i] ? mh.e : mt.e, *v = &CL.V[i * 3];
+    CL.W[i * 3] = e[0] * v[0] + e[4] * v[1] + e[8] * v[2] + e[12];
+    CL.W[i * 3 + 1] = e[1] * v[0] + e[5] * v[1] + e[9] * v[2] + e[13];
+    CL.W[i * 3 + 2] = e[2] * v[0] + e[6] * v[1] + e[10] * v[2] + e[14];
+  }
+  /* the steering wheel as it is turned now */
+  CL.nk = CL.nk_static;
+  if (CL.sw) {
+    t3_mat4 ms = obj_local(r->steer_wheel);
+    cl_add_kit(CL.sw, S_COUNT, &ms); /* slot S_COUNT: the steering wheel */
+  }
+  for (int p = 0; p < CL.np; p++) {
+    cl_part *pp = &CL.P[p];
+    float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f };
+    for (int t = pp->t0; t < pp->t0 + pp->nt; t++)
+      for (int k = 0; k < 3; k++)
+        for (int a = 0; a < 3; a++) lo[a] = fminf(lo[a], CL.W[CL.T[t * 3 + k] * 3 + a]), hi[a] = fmaxf(hi[a], CL.W[CL.T[t * 3 + k] * 3 + a]);
+    int hit = -1;
+    for (int j = 0; j < CL.nk && hit < 0; j++) {
+      const float *b = &CL.KB[j * 6];
+      if (b[0] > hi[0] || b[3] < lo[0] || b[1] > hi[1] || b[4] < lo[1] || b[2] > hi[2] || b[5] < lo[2]) continue;
+      for (int t = pp->t0; t < pp->t0 + pp->nt && hit < 0; t++) {
+        float a[9];
+        for (int k = 0; k < 3; k++) memcpy(&a[k * 3], &CL.W[CL.T[t * 3 + k] * 3], sizeof(float) * 3);
+        if (cl_tri_hit(a, &CL.K[j * 9])) hit = CL.kslot[j];
+      }
+    }
+    if (hit >= 0) pp->hits++, pp->slot = hit, pp->last = CL.frame;
+  }
+}
+
+/* the report: JSON fields (samples, parts, the clipping parts: their object, where they sit at rest, what they hit) */
+int rig_clip_report(char *out, int outn) {
+  int w = snprintf(out, (size_t)outn, "\"samples\":%d,\"parts\":%d,\"kit_tris\":%d,\"clipping\":[", CL.samples, CL.np, CL.nk_static), n = 0;
+  for (int p = 0; p < CL.np; p++) {
+    cl_part *pp = &CL.P[p];
+    if (!pp->hits) continue;
+    if (w < outn - 160)
+      w += snprintf(out + w, (size_t)(outn - w), "%s{\"obj\":\"%s\",\"tris\":%d,\"at\":[%.3f,%.3f,%.3f],\"slot\":%d,\"samples\":%d}", n ? "," : "", pp->obj ? "head" : "torso", pp->nt,
+                    pp->rest.x, pp->rest.y, pp->rest.z, pp->slot, pp->hits);
+    n++;
+  }
+  if (w < outn - 2) w += snprintf(out + w, (size_t)(outn - w), "]");
+  return n;
 }

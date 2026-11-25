@@ -1,6 +1,7 @@
 /* racer's six vehicles, built from code (models.h has the kit). Kart space: +z forward, +y up, +x left, the road at
  * y = -0.62. Each builder fills the material slots of one shared set of geometry and records the points the rig needs
- * (exhaust mouths, plates, seat, steering wheel). Junkyard racers: bright paint over bolted-on salvage.
+ * (exhaust mouths, plates, seat, steering wheel) and how its driver dresses. Junkyard racers: bright paint over bolted-on
+ * salvage, driven by the league's punks.
  *
  * Sizes follow the vehicle table (len and wid half extents, wheel radius); the wheels stand at x = +-0.95 wid and
  * z = +-0.72 len, centred at y = -0.62 + wheel radius. */
@@ -18,6 +19,16 @@ static const float VINYL[3] = { 0.16f, 0.14f, 0.13f }, WOOD[3] = { 0.5f, 0.36f, 
 static const float TYRE_BLACK[3] = { 0.07f, 0.07f, 0.075f }, BLUE[3] = { 0.2f, 0.4f, 0.8f }, SKINT[3] = { 0.22f, 0.18f, 0.16f };
 
 static void set_color3(float o[3], float r, float g, float b) { o[0] = r, o[1] = g, o[2] = b; }
+
+/* the league's colours: black and chrome, each driver one neon over it */
+#define NEON_PINK 1.0f, 0.1f, 0.48f
+#define ACID 0.55f, 0.95f, 0.06f
+#define SAFETY 1.0f, 0.36f, 0.02f
+#define CYAN 0.04f, 0.78f, 0.95f
+#define VIOLET 0.52f, 0.14f, 0.95f
+#define HOT_YELLOW 0.98f, 0.88f, 0.04f
+#define LEATHER 0.05f, 0.045f, 0.045f
+#define DENIM 0.17f, 0.26f, 0.42f
 
 /* ── shared parts ───────────────────────────────────────────────────── */
 
@@ -54,20 +65,43 @@ static void rivets(kit *k, t3_vec3 a, t3_vec3 b, int n, t3_vec3 dir, float r) {
   for (int i = 0; i < n; i++) mb_bolt(&k->m[S_METAL], v3add(a, v3mul(v3sub(b, a), n > 1 ? (float)i / (float)(n - 1) : 0.5f)), dir, r, C_STEEL);
 }
 
-/* the driver's legs and boots (the torso and arms are animated, in models.c) */
+/* the driver's legs and combat boots (the torso and arms are animated, in models.c): the suit down the legs, ripped at
+ * the knees on some, and boots high up the calf with two buckled straps */
 static void legs(kit *k) {
   veh_geo *vg = k->vg;
   float ds = vg->driver_scale;
   mb *m = &k->m[S_DARK];
+  static const float BOOT[3] = { 0.045f, 0.042f, 0.042f }, SOLE[3] = { 0.03f, 0.03f, 0.032f }, SKIN[3] = { 0.72f, 0.5f, 0.38f };
+  static const float THREAD[3] = { 0.8f, 0.78f, 0.72f };
   for (int s = -1; s <= 1; s += 2) {
-    t3_vec3 hip = v3add(vg->seat, V((float)s * 0.095f * ds, 0.03f * ds, -0.02f * ds)), knee = v3add(hip, V(0, 0.1f * ds, 0.3f * ds)),
+    float sx = (float)s;
+    t3_vec3 hip = v3add(vg->seat, V(sx * 0.095f * ds, 0.03f * ds, -0.02f * ds)), knee = v3add(hip, V(0, 0.1f * ds, 0.3f * ds)),
             ank = v3add(knee, V(0, -0.2f * ds, 0.12f * ds));
-    /* thigh to knee to calf: the same suit as the body, tapering to the ankle, a laced boot */
+    t3_vec3 up = v3norm(v3sub(knee, ank)); /* up the calf */
+    /* thigh to knee to calf: the same suit as the body, tapering to the boot */
     mb_tube_cap(m, hip, knee, 0.08f * ds, 0.054f * ds, 10, vg->suit);
     mb_ball(m, knee, 0.056f * ds, vg->suit);
-    mb_tube_cap(m, knee, ank, 0.053f * ds, 0.036f * ds, 10, vg->suit);
-    mb_tube_cap(m, v3add(ank, V(0, 0.05f * ds, -0.01f * ds)), v3add(ank, V(0, -0.03f * ds, 0)), 0.041f * ds, 0.043f * ds, 8, C_BLACK);
-    mb_ballxyz(m, v3add(ank, V(0, -0.045f * ds, 0.055f * ds)), V(0.046f * ds, 0.036f * ds, 0.105f * ds), C_BLACK);
+    mb_tube_cap(m, knee, v3add(ank, v3mul(up, 0.1f * ds)), 0.053f * ds, 0.043f * ds, 10, vg->suit);
+    if (vg->ripped) {
+      /* the suit torn over the knee: skin through the hole, threads hanging off its edge */
+      t3_vec3 c = v3add(knee, V(0, 0.018f * ds, 0.032f * ds));
+      mb_ballxyz(m, c, V(0.034f * ds, 0.026f * ds, 0.03f * ds), SKIN);
+      for (int i = 0; i < 3; i++) {
+        t3_vec3 a = v3add(c, V((-0.024f + 0.024f * (float)i) * ds, -0.024f * ds, 0.024f * ds));
+        mb_tube(m, a, v3add(a, V(0.004f * ds * sx, -0.022f * ds, 0.004f * ds)), 0.0035f * ds, 4, THREAD);
+      }
+    }
+    /* the boot: a shaft up the calf, a toe, a cleated sole, two straps with chrome buckles on the outside */
+    t3_vec3 b0 = v3sub(ank, v3mul(up, 0.035f * ds)), b1 = v3add(ank, v3mul(up, 0.125f * ds));
+    mb_tube_cap(m, b0, b1, 0.046f * ds, 0.05f * ds, 10, BOOT);
+    mb_ballxyz(m, v3add(ank, V(0, -0.045f * ds, 0.055f * ds)), V(0.05f * ds, 0.038f * ds, 0.11f * ds), BOOT);
+    mb_rbox(m, xf_at(ank.x, ank.y - 0.072f * ds, ank.z + 0.05f * ds), 0.1f * ds, 0.022f * ds, 0.23f * ds, 0.008f * ds, 1, SOLE);
+    for (int j = 0; j < 2; j++) {
+      float t = 0.03f + 0.06f * (float)j;
+      t3_vec3 a = v3add(ank, v3mul(up, t * ds));
+      mb_tube(m, v3sub(a, v3mul(up, 0.007f * ds)), v3add(a, v3mul(up, 0.007f * ds)), (0.0505f + 0.002f * (float)j) * ds, 10, C_BLACK);
+      mb_rbox(&k->m[S_METAL], xf_at(a.x + sx * 0.05f * ds, a.y, a.z), 0.008f * ds, 0.022f * ds, 0.026f * ds, 0.003f * ds, 0, C_CHROME);
+    }
   }
 }
 
@@ -94,8 +128,11 @@ static void build_scrapper(kit *k) {
   vg->seat = V(0, 0.2f, -0.36f);
   vg->wheel_hub = V(0, 0.54f, 0.04f);
   vg->wheel_r = 0.12f, vg->wheel_tilt = -0.95f;
-  set_color3(vg->suit, 0.26f, 0.34f, 0.5f), set_color3(vg->suit2, 0.88f, 0.7f, 0.15f);
-  vg->helmet = 0;
+  /* an acid-green mohawk up through the open helmet, a studded leather vest, ripped knees */
+  set_color3(vg->suit, 0.11f, 0.11f, 0.12f), set_color3(vg->suit2, ACID), set_color3(vg->accent, ACID);
+  vg->helmet = 0, vg->hair = 1;
+  vg->jacket = 1, set_color3(vg->jacket_rgb, LEATHER);
+  vg->ripped = true;
   vg->shield_r = 1.7f, vg->shield_c = V(0, 0.28f, 0);
   static const sect tub[] = { { -1.12f, 0.26f, -0.26f, -0.02f, 3, 0 }, { -1.0f, 0.38f, -0.32f, 0.1f, 3.5f, 0 }, { -0.6f, 0.43f, -0.34f, 0.17f, 4, 0 },
                               { -0.1f, 0.43f, -0.34f, 0.16f, 4, 0 }, { 0.35f, 0.41f, -0.34f, 0.12f, 3.6f, 0 }, { 0.8f, 0.35f, -0.31f, 0.05f, 3.2f, 0 },
@@ -167,8 +204,10 @@ static void build_rhino(kit *k) {
   vg->wheel_hub = V(0, 0.7f, 0.22f);
   vg->wheel_r = 0.14f, vg->wheel_tilt = -0.9f;
   vg->driver_scale = 1.12f;
-  set_color3(vg->suit, 0.42f, 0.14f, 0.1f), set_color3(vg->suit2, 0.12f, 0.12f, 0.13f);
-  vg->helmet = 1;
+  /* black and safety orange: spiked shoulder pads, a helmet bristling with black spikes, a chain across the chest */
+  set_color3(vg->suit, 0.07f, 0.07f, 0.075f), set_color3(vg->suit2, SAFETY), set_color3(vg->accent, SAFETY);
+  vg->helmet = 1, vg->crest = 1;
+  vg->pads = 1, vg->chain = true, vg->cuffs = true;
   vg->shield_r = 2.0f, vg->shield_c = V(0, 0.3f, 0.1f);
   vg->scarf_len = 0.12f;
   static const sect tub[] = { { -1.2f, 0.4f, -0.26f, 0.1f, 3, 0 }, { -1.05f, 0.52f, -0.32f, 0.28f, 3.8f, 0 }, { -0.5f, 0.57f, -0.34f, 0.3f, 4.2f, 0 },
@@ -243,8 +282,11 @@ static void build_gnat(kit *k) {
   vg->wheel_r = 0.1f, vg->wheel_tilt = -0.85f;
   vg->driver_scale = 0.86f;
   vg->scarf_len = 0.24f;
-  set_color3(vg->suit, 0.82f, 0.78f, 0.7f), set_color3(vg->suit2, 0.8f, 0.2f, 0.18f);
-  vg->helmet = 2;
+  /* no helmet at all: goggles over neon pink liberty spikes, a patched denim cut-off, ripped knees */
+  set_color3(vg->suit, 0.08f, 0.075f, 0.09f), set_color3(vg->suit2, NEON_PINK), set_color3(vg->accent, NEON_PINK);
+  vg->helmet = 5, vg->hair = 2;
+  vg->jacket = 2, set_color3(vg->jacket_rgb, DENIM);
+  vg->ripped = true;
   vg->shield_r = 1.45f, vg->shield_c = V(0, 0.2f, 0);
   vg->antenna = (anchor){ V(0.2f, 0.12f, -0.62f), V(0, 1.1f, 0) };
   static const sect tub[] = { { -0.5f, 0.15f, -0.25f, 0.0f, 3, 0 }, { -0.3f, 0.25f, -0.3f, 0.1f, 3.6f, 0 }, { 0.15f, 0.26f, -0.3f, 0.08f, 3.6f, 0 },
@@ -309,8 +351,10 @@ static void build_sidewinder(kit *k) {
   vg->torso_lean = 0.42f;
   vg->wheel_hub = V(0, 0.36f, 0.04f);
   vg->wheel_r = 0.11f, vg->wheel_tilt = -1.15f;
-  set_color3(vg->suit, 0.92f, 0.92f, 0.9f), set_color3(vg->suit2, 0.8f, 0.12f, 0.1f);
-  vg->helmet = 3;
+  /* blood red and black: a sticker-bombed helmet with a tall hot yellow fin, a spiked collar, studded cuffs, ripped knees */
+  set_color3(vg->suit, 0.5f, 0.035f, 0.05f), set_color3(vg->suit2, 0.06f, 0.06f, 0.065f), set_color3(vg->accent, HOT_YELLOW);
+  vg->helmet = 3, vg->crest = 2, vg->stickers = true;
+  vg->collar = true, vg->cuffs = true, vg->ripped = true;
   vg->shield_r = 1.8f, vg->shield_c = V(0, 0.1f, 0);
   static const sect tub[] = { { -1.15f, 0.34f, -0.28f, 0.02f, 3.5f, 0 }, { -0.9f, 0.45f, -0.32f, 0.14f, 4, 0 }, { -0.3f, 0.5f, -0.34f, 0.12f, 4.4f, 0 },
                               { 0.4f, 0.44f, -0.33f, 0.02f, 4, 0 }, { 0.9f, 0.3f, -0.3f, -0.08f, 3.4f, 0 }, { 1.28f, 0.12f, -0.26f, -0.17f, 3, 0 } };
@@ -363,8 +407,12 @@ static void build_longhaul(kit *k) {
   vg->seat = V(0, 0.28f, 0.34f);
   vg->wheel_hub = V(0, 0.64f, 0.7f);
   vg->wheel_r = 0.15f, vg->wheel_tilt = -0.75f;
-  set_color3(vg->suit, 0.3f, 0.45f, 0.28f), set_color3(vg->suit2, 0.55f, 0.4f, 0.22f);
-  vg->helmet = 2;
+  /* black and violet: one big studded pad on the left shoulder, a studded vest with a back patch, a bandana mask, a
+   * spiked collar, the helmet sticker-bombed */
+  set_color3(vg->suit, 0.09f, 0.085f, 0.1f), set_color3(vg->suit2, VIOLET), set_color3(vg->accent, VIOLET);
+  vg->helmet = 0, vg->bandana = true, vg->stickers = true;
+  vg->jacket = 1, set_color3(vg->jacket_rgb, LEATHER);
+  vg->pads = 2, vg->collar = true;
   vg->scarf_len = 0.2f;
   vg->shield_r = 2.2f, vg->shield_c = V(0, 0.3f, -0.1f);
   mb *mt = &k->m[S_METAL];
@@ -441,7 +489,7 @@ static void build_longhaul(kit *k) {
   legs(k);
 }
 
-/* ── 5 Pogo: a compact pod hung on four coil springs, a boost tank, a propeller beanie ───────────────────────── */
+/* ── 5 Pogo: a compact pod hung on four coil springs, a boost tank, a horned helmet ───────────────────────────── */
 
 static void build_pogo(kit *k) {
   veh_geo *vg = k->vg;
@@ -451,8 +499,10 @@ static void build_pogo(kit *k) {
   vg->seat = V(0, 0.36f, -0.2f);
   vg->wheel_hub = V(0, 0.72f, 0.1f);
   vg->wheel_r = 0.12f, vg->wheel_tilt = -1.0f;
-  set_color3(vg->suit, 0.9f, 0.35f, 0.6f), set_color3(vg->suit2, 0.3f, 0.75f, 0.85f);
-  vg->helmet = 4;
+  /* cyan and black: a pair of horns on the open helmet, a neon pink bandana, a chain, studded cuffs */
+  set_color3(vg->suit, CYAN), set_color3(vg->suit2, 0.06f, 0.06f, 0.065f), set_color3(vg->accent, NEON_PINK);
+  vg->helmet = 4, vg->crest = 3, vg->bandana = true;
+  vg->chain = true, vg->cuffs = true;
   vg->scarf_len = 0.18f;
   vg->shield_r = 1.7f, vg->shield_c = V(0, 0.3f, 0);
   vg->struts = true;

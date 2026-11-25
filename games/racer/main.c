@@ -561,6 +561,12 @@ static bool in_jump(const track *t, int i) {
   return false;
 }
 
+/* dev aid: the debug command `kcam` orbits view 0 round its own kart, as RACER_STUDIO_CAM does natively (carts have no
+ * environment), with no HUD: azimuth in degrees (0 behind, 90 left, 180 front), distance and height in metres, and the
+ * height it looks at (default 0.25) */
+static bool kcam_on;
+static float kcam[4] = { 0, 4.2f, 1.3f, 0.25f };
+
 static void rig_tick(int v) {
   rig *r = &G.rig[v];
   if (!cw_node_valid(r->cam)) return;
@@ -590,18 +596,20 @@ static void rig_tick(int v) {
     at = (t3_vec3){ cx, 0, cz };
     upv = (t3_vec3){ 0, 0, 1 };
     r->snap = true;
-  } else if (getenv("RACER_STUDIO") && v == 0 && G.cam_mode != 2) {
+  } else if ((getenv("RACER_STUDIO") || kcam_on) && v == 0 && G.cam_mode != 2) {
     /* models agent, dev aid: orbit kart 0 in its own frame. RACER_STUDIO_CAM=azimuth,distance,height (degrees: 0 behind, 90 left,
      * 180 front, 270 right; metres) holds a view, otherwise a slow turntable */
     static float studio_t;
     float az = studio_t * 24.0f, dist = 4.2f, hgt = 1.3f;
-    if (getenv("RACER_STUDIO_CAM")) sscanf(getenv("RACER_STUDIO_CAM"), "%f,%f,%f", &az, &dist, &hgt);
+    float look = 0.25f;
+    if (kcam_on) az = kcam[0], dist = kcam[1], hgt = kcam[2], look = kcam[3];
+    else if (getenv("RACER_STUDIO_CAM")) sscanf(getenv("RACER_STUDIO_CAM"), "%f,%f,%f", &az, &dist, &hgt);
     studio_t += 1.0f / 60;
-    const kart *sk = &s->k[0];
+    const kart *sk = &s->k[kcam_on ? me : 0];
     float a = az * 0.0174533f;
     t3_vec3 off = v3add(v3mul(kart_fwd(sk), -cw_cos(a) * dist), v3mul(kart_right(sk), -cw_sin(a) * dist));
     e = v3add(v3add(sk->p, off), v3mul(kart_up(sk), hgt));
-    at = v3add(sk->p, v3mul(kart_up(sk), 0.25f));
+    at = v3add(sk->p, v3mul(kart_up(sk), look));
     upv = kart_up(sk);
     r->snap = true;
   } else if (G.cam_mode == 1) {
@@ -1024,7 +1032,8 @@ static void cmd_race(int argc, const char **argv, cw_reply *r) {
   int dm = argc > 1 ? atoi(argv[1]) : 0;
   race_setup rs = { .map = dm < 0 ? -1 : dm % NMAPS, .humans = argc > 2 ? CW_CLAMP(atoi(argv[2]), 0, MAXV) : 0, .laps = argc > 3 ? atoi(argv[3]) : 0,
                     .cpu_skill = 3, .items = true };
-  for (int i = 0; i < MAXV; i++) rs.vehicle[i] = i * 2 % NVEH, rs.colour[i] = i;
+  int v0 = argc > 6 ? atoi(argv[6]) : -1; /* the humans' rides from this one on (else every other ride) */
+  for (int i = 0; i < MAXV; i++) rs.vehicle[i] = v0 >= 0 ? (v0 + i) % NVEH : i * 2 % NVEH, rs.colour[i] = i;
   if (argc > 4) rs.speed_class = CW_CLAMP(atoi(argv[4]), 0, CLASS_COUNT - 1);
   if (argc > 5) rs.assist_steer = (atoi(argv[5]) & 1) != 0, rs.assist_gas = (atoi(argv[5]) & 2) != 0;
   if (argc > 6) rs.vehicle[0] = CW_CLAMP(atoi(argv[6]), 0, NVEH - 1);
@@ -1069,6 +1078,13 @@ static void cmd_eye(int argc, const char **argv, cw_reply *r) {
     G.dev_eye = 1;
   } else G.dev_eye = 0;
   if (r) cw_reply_printf(r, "{\"eye\":%d}", G.dev_eye);
+}
+
+static void cmd_kcam(int argc, const char **argv, cw_reply *r) {
+  kcam_on = argc >= 4;
+  kcam[3] = argc >= 5 ? (float)atof(argv[4]) : 0.25f;
+  for (int i = 0; i < 3 && kcam_on; i++) kcam[i] = (float)atof(argv[i + 1]);
+  if (r) cw_reply_printf(r, "{\"kcam\":%d}", kcam_on ? 1 : 0);
 }
 
 /* put <s> [speed] [lat] [kart]: a kart on the road there, moving (what RACER_TEST_AT does natively, for hosts with no environment) */
@@ -1254,7 +1270,7 @@ static void render(void *u, double alpha) {
   cw_r2d_begin(&(cw_r2d_pass_desc){ .clear = false });
   cw_vec2 cs = cw_r2d_canvas_size();
   jcam_frame(cs);
-  if (!getenv("RACER_STUDIO") && !G.dev_eye) ui_render(cs.x, cs.y); /* models agent: the studio view has no HUD over the kart */
+  if (!getenv("RACER_STUDIO") && !G.dev_eye && !kcam_on) ui_render(cs.x, cs.y); /* models agent: the studio view has no HUD over the kart */
   {
     /* the menus' real karts (kartgfx.c's showroom) hang under view 0's camera, the one view the menus draw over; what
      * ui_render asked for above is placed for the next frame */
@@ -1323,7 +1339,8 @@ static void init(void *u) {
   cw_debug_field("karts.best_lap", G.best_lap, CW_DBG_I32, MAXK);
   cw_debug_field("karts.finish_tick", G.finish_tick, CW_DBG_I32, MAXK);
   cw_debug_u32("sim.hash", &G.hash);
-  cw_debug_command("race", "race <map -1..7> [humans] [laps] [class] [assists] [ride 0..5]: start a race now (ride: the first player's vehicle)", cmd_race);
+  cw_debug_command("race", "race <map -1..7> [humans] [laps] [class] [assists] [ride 0..5]: start a race now (ride: the first human's vehicle, the next humans' the ones after it)", cmd_race);
+  cw_debug_command("kcam", "kcam <azimuth> <distance> <height> [look]: view 0 orbits its own kart there with no HUD (degrees: 0 behind, 90 left, 180 front; metres; look: the height it aims at, 0.25); no arguments: back to the chase", cmd_kcam);
   cw_debug_command("trial", "trial <map 0..7> [runs]: start a time trial now (the bot drives <runs> runs when it is on)", cmd_trial);
   cw_debug_command("cup", "cup <0..1> [humans] [laps] [races]: a cup now, clicking through its own results (with `bot 1`)", cmd_cup);
   cw_debug_command("eye", "eye <x y z tx ty tz>: hold view 0's camera there looking at the target, no HUD (no arguments: back to the chase)", cmd_eye);

@@ -341,6 +341,62 @@ static void cmd_kshadow(int argc, const char **argv, cw_reply *r) {
   cw_reply_printf(r, "{\"kart\":%d,\"off\":%d}", KS.kart, KS.n);
 }
 
+/* kclip start [kart] [every]: from now the driver of that kart (0) is tested against its kart every Nth frame (4) as it
+ * is posed (rig_clip_sample); kclip: the parts that clipped so far; kclip off */
+static void cmd_kclip(int argc, const char **argv, cw_reply *r) {
+  if (argc > 1 && !strcmp(argv[1], "start")) {
+    int k = argc > 2 ? atoi(argv[2]) & 7 : 0;
+    rig_clip_start(K.rig[k].root ? &K.rig[k] : NULL, argc > 3 ? atoi(argv[3]) : 4);
+    cw_reply_printf(r, "{\"kart\":%d,\"veh\":%d}", k, K.rig[k].veh);
+    return;
+  }
+  if (argc > 1 && !strcmp(argv[1], "off")) {
+    rig_clip_start(NULL, 0);
+    cw_reply_printf(r, "{\"off\":1}");
+    return;
+  }
+  static char buf[6144];
+  int n = rig_clip_report(buf, sizeof buf);
+  cw_reply_printf(r, "{\"n\":%d,%s}", n, buf);
+}
+
+/* kcost: each kart's ride and what it costs to draw near and far (rig_cost) */
+static void cmd_kcost(int argc, const char **argv, cw_reply *r) {
+  (void)argc, (void)argv;
+  cw_reply_printf(r, "{\"karts\":[");
+  bool first = true;
+  for (int i = 0; i < MAXK; i++) {
+    if (!K.rig[i].root) continue;
+    int c[4];
+    rig_cost(&K.rig[i], c);
+    cw_reply_printf(r, "%s{\"kart\":%d,\"veh\":%d,\"near_draws\":%d,\"near_tris\":%d,\"far_draws\":%d,\"far_tris\":%d}", first ? "" : ",", i, K.rig[i].veh, c[0], c[1], c[2], c[3]);
+    first = false;
+  }
+  cw_reply_printf(r, "]}");
+}
+
+/* kfloat [tol_mm] [all]: each kart at rest, the parts round its driver (all: anywhere on it) that touch nothing joined to its body (rig_floatcheck); kfloat lift <mm>:
+ * the karts built after it have every spike and stud that far off its surface (the control, which must report floats) */
+static void cmd_kfloat(int argc, const char **argv, cw_reply *r) {
+  if (argc > 2 && !strcmp(argv[1], "lift")) {
+    rig_spike_lift((float)atof(argv[2]) * 0.001f);
+    cw_reply_printf(r, "{\"lift_mm\":%s}", argv[2]);
+    return;
+  }
+  float tol = argc > 1 ? (float)atof(argv[1]) * 0.001f : 0.0015f;
+  bool all = argc > 2 && !strcmp(argv[2], "all"); /* else the driver's box alone */
+  static char buf[4096];
+  cw_reply_printf(r, "{\"tol_mm\":%.2f,\"karts\":[", tol * 1000);
+  bool first = true;
+  for (int i = 0; i < MAXK; i++) {
+    if (!K.rig[i].root) continue;
+    int n = rig_floatcheck(&K.rig[i], tol, !all, buf, sizeof buf);
+    cw_reply_printf(r, "%s{\"kart\":%d,\"veh\":%d,\"n\":%d,%s}", first ? "" : ",", i, K.rig[i].veh, n, buf);
+    first = false;
+  }
+  cw_reply_printf(r, "]}");
+}
+
 static void cmd_gap(int argc, const char **argv, cw_reply *r) {
   if (argc > 2 && !strcmp(argv[1], "lift")) { gap_lift_mm = atoi(argv[2]); cw_reply_printf(r, "{\"lift_mm\":%d}", gap_lift_mm); return; }
   if (argc > 1 && !strcmp(argv[1], "reset")) {
@@ -390,6 +446,9 @@ void kartgfx_debug_init(void) {
   cw_debug_f32_array("wheels.drawn", WR.drawn, WR_MAX * 2);
   cw_debug_field("wheels.look", WR.look, CW_DBG_I32, WR_MAX * 2);
   cw_debug_command("wheels", "wheels reset [kart] [wheel 0..3]: record that kart's wheel as drawn, frame by frame (wheels.*: speed, its turn a frame, the turn drawn and the look, rim then tyre)", cmd_wheels);
+  cw_debug_command("kfloat", "kfloat [tol_mm] [all]: each kart's parts in its driver's box (all: anywhere) that touch nothing joined to its body; kfloat lift <mm>: karts built after it have their spikes and studs that far off (the control)", cmd_kfloat);
+  cw_debug_command("kclip", "kclip start [kart] [every]: test that kart's driver (torso and head, as posed) against its kart's paint, metal and steering wheel every Nth frame; kclip: the parts that clipped; kclip off", cmd_kclip);
+  cw_debug_command("kcost", "kcost: each kart's ride and its draws and triangles, near and far", cmd_kcost);
   cw_debug_command("kshadow", "kshadow <kart> <0|1>: that kart throws no shadow (0) or its own again (1)", cmd_kshadow);
 }
 
@@ -611,6 +670,7 @@ void kartgfx_frame(const sim *s, float alpha) {
     pose_driver(r, P, tsec, st->trick_kind == 0 || k->finished);
     flame_eye_k = 1.0f;
     rig_sync_parts(r);
+    rig_clip_sample(r);
     ground_probe(s, i, r, alpha);
     /* the shield bubble: pulses, blinks out slowly (2 Hz) in its last seconds */
     int sht = (int)P[KP_SHIELD];
