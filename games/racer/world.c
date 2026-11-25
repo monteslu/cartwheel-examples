@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cartwheel/foliage.h"
 #include "cartwheel/math.h"
 #include "textures.h"
 #include "props.h"
@@ -68,6 +69,8 @@ static struct {
   bool checked;         /* RACER_GEOMCHECK ran */
   bool cleaned;         /* geomclean ran: nothing stands in the lanes */
   int clean_frames;
+  int mover[MAXK];      /* each kart's foliage mover id + 1 (land.h: the grass bends round it), 0 none */
+  t3_vec3 mover_at[MAXK];
 } W;
 
 const track_geo *world_geo(void) { return &W.geo; }
@@ -82,6 +85,7 @@ void world_reset(void) {
   if (W.built) track_geo_free(&W.geo);
   if (W.boost) t3_release(W.boost);
   memset(&W, 0, sizeof W);
+  cw_foliage_movers_clear();
 }
 
 /* A look's colour is a multiplier on the texture ((1, 1, 1) keeps the texture's own colours). A dark flat-colour
@@ -254,7 +258,35 @@ void world_build_scenery(cw_node scene, const sim *s, const map_def *map) {
   }
 }
 
-void world_tick(const sim *s) { kartgfx_tick(s); }
+/* The grass bends round the karts (the grass layers bend, land.h) and stands up again behind them. A kart in the air
+ * pushes nothing; a kart put back on the road (a fall, a respawn) jumps there without a trail across the map. */
+static void movers_tick(const sim *s) {
+  for (int i = 0; i < MAXK; i++) {
+    const kart *k = &s->k[i];
+    if (!k->on) continue;
+    if (!W.mover[i]) {
+      cw_foliage_mover m = cw_foliage_mover_default();
+      m.x = k->p.x, m.z = k->p.z, m.radius = 1.3f, m.strength = 1, m.recover = 1.2f;
+      W.mover[i] = cw_foliage_mover_add(&m) + 1;
+      W.mover_at[i] = k->p;
+      if (!W.mover[i]) continue;
+    }
+    cw_foliage_mover m;
+    if (!cw_foliage_mover_get(W.mover[i] - 1, &m)) continue;
+    float dx = k->p.x - W.mover_at[i].x, dz = k->p.z - W.mover_at[i].z;
+    float strength = k->grounded ? 1.0f : 0.0f;
+    if (dx * dx + dz * dz > 8.0f * 8.0f || strength != m.strength) {
+      m.x = k->p.x, m.z = k->p.z, m.strength = strength;
+      cw_foliage_mover_set(W.mover[i] - 1, &m);
+    } else cw_foliage_mover_update(W.mover[i] - 1, k->p.x, k->p.z);
+    W.mover_at[i] = k->p;
+  }
+}
+
+void world_tick(const sim *s) {
+  kartgfx_tick(s);
+  movers_tick(s);
+}
 
 void world_set_eyes(const t3_vec3 *e, int n) {
   W.neye = n > 4 ? 4 : n;

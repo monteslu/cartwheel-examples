@@ -600,6 +600,7 @@ static void terrain_chunk(cw_node group, t3_material *mat, float x0, float z0, f
 
 static t3_material *TMAT;
 static void pset(cw_node n, const char *key, const char *val);
+void land_foliage(cw_node scatter, const char *mesh); /* ../land.c (its header names a type this map uses for a function) */
 
 /* ── the land: the engine's Terrain3D ────────────────────────────────────────────────────────────────────
  * One heightmap over the whole valley, 2 m between samples, its heights from dam_land (so everything built on that
@@ -658,6 +659,7 @@ static cw_node scatter(cw_node terr, const char *name, const char *mesh, float d
   cw_node_set(s, "cast_shadow", cw_val_bool(shadow));
   pset(s, "knob", knob);
   cw_node_set(s, "seed", cw_val_int(seed));
+  land_foliage(s, mesh);
   cw_node_add_child(terr, s);
   return s;
 }

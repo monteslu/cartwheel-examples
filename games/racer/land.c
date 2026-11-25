@@ -125,8 +125,29 @@ cw_node land_scatter(cw_node land, const land_layer *l) {
   cw_node_set(s, "cast_shadow", cw_val_bool(l->shadow));
   cw_node_set(s, "knob", cw_val_enum(l->grass ? "GRASS" : "SCATTER"));
   cw_node_set(s, "seed", cw_val_int(l->seed));
+  land_foliage(s, l->mesh);
   cw_node_add_child(land, s);
   return s;
+}
+
+/* Wind on what grows soft (the engine's foliage wind on the vertices, cartwheel/foliage.h): each instance leans by its
+ * height share squared (the stem bends, the root stays put) with a phase from where it stands, and gusts roll over the
+ * field. Grass and the jungle floor's leaves sway and bend round the karts; the palms' crowns move slowly; trees and
+ * rocks stand still. */
+void land_foliage(cw_node s, const char *mesh) {
+  float strength = 0, freq = 0.5f;
+  if (!strncmp(mesh, "models/grass/", 13)) strength = 0.1f, freq = 0.55f;
+  else if (strstr(mesh, "/palm")) strength = 0.22f, freq = 0.22f;
+  else if (!strncmp(mesh, "models/plants/", 14)) strength = 0.07f, freq = 0.4f;
+  if (strength <= 0) return;
+  cw_node_set(s, "wind_strength", cw_val_float(strength));
+  cw_node_set(s, "wind_frequency", cw_val_float(freq));
+  cw_node_set(s, "wind_direction", cw_val_vec2(0.8f, 0.6f));
+  cw_node_set(s, "wind_gust", cw_val_float(0.6f));
+  cw_node_set(s, "wind_gust_scale", cw_val_float(18));
+  /* grass and the low plants are laid over by a kart driving through them and stand up again behind it (the karts are
+   * the engine's foliage movers, world.c); a palm's crown is out of a kart's reach */
+  if (!strstr(mesh, "/palm")) cw_node_set(s, "bend", cw_val_float(1.0f));
 }
 
 static cw_node STAT_NODE;
