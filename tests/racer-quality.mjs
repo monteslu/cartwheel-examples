@@ -18,7 +18,9 @@ sweep({
     gateScene('racer-trial', { frames: 1500, presets: ['verylow', 'low', 'ultra'], reach: { 'race.loaded': 1 } }),
     { name: 'title', app: 'racer', frames: 300, reach: { ticks: (v) => v >= 0 }, show: ['ui.mode'] },
     split(2, 0), split(4, 0), split(2, 2), split(4, 6)],
-  // the control: the terrain's Very Low state out of the table (it covers the fewer-light state a Very Low build draws): frost
-  // built at High and switched to Very Low must report it and skip its ground, as the table before the switch runs did
-  control: { state: 'standard+instbig+shadow+senv+l3001+s100+xterrainmin_cluster_plain', scene: 'racer-frost', quality: 'swapdown' },
+  // the control: the swaying grass's Very Low state out of the table. On engine v0.78 tables the old control (frost's Very Low
+  // terrain state, switched from High) reported nothing, so it could not fail; a foliage state (its vertices move in the wind)
+  // is one no other program can draw for it (v0.78 covers a missing state only where the picture allows): Salt Flats at Very
+  // Low must report it and skip its grass
+  control: { state: 'standard+map+instbig+shadow+senv+atest+ds+l1001+xfoliage', scene: 'racer-salt', quality: 'verylow' },
 });
