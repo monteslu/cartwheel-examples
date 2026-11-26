@@ -659,7 +659,7 @@ static cw_node scatter(cw_node terr, const char *name, const char *mesh, float d
   cw_node_set(s, "cast_shadow", cw_val_bool(shadow));
   pset(s, "knob", knob);
   cw_node_set(s, "seed", cw_val_int(seed));
-  land_foliage(s, mesh);
+  if (density > 0) land_foliage(s, mesh); /* an empty layer gets no wind */
   cw_node_add_child(terr, s);
   return s;
 }

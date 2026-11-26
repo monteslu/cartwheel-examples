@@ -125,7 +125,7 @@ cw_node land_scatter(cw_node land, const land_layer *l) {
   cw_node_set(s, "cast_shadow", cw_val_bool(l->shadow));
   cw_node_set(s, "knob", cw_val_enum(l->grass ? "GRASS" : "SCATTER"));
   cw_node_set(s, "seed", cw_val_int(l->seed));
-  land_foliage(s, l->mesh);
+  if (!off && l->density > 0) land_foliage(s, l->mesh); /* an empty layer (a split temple leaves some out) gets no wind */
   cw_node_add_child(land, s);
   return s;
 }
