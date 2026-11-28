@@ -70,6 +70,8 @@ void tex_apply_kerb(t3_material *m, const float a[3], const float b[3], float re
 void tex_scroll(int kind, float du, float dv);
 void tex_free_all(void);
 void tex_forget(int kind); /* the next use of this kind makes its set again */
+void tex_forget_kerbs(void); /* the next use of each kerb pair makes its set again */
+extern int kerb_sat;        /* sw kerb_sat <0|1>: 1 = kerb stripes in full saturated red, as before (a gate's control) */
 extern uint32_t tex_hash; /* a checksum of everything made, a debug field */
 
 /* a photographed material from the assets, read at (x, y) metres with one repeat every tile metres; false: no such file */

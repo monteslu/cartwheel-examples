@@ -2474,11 +2474,13 @@ static void reveal(pm *b, float x0, float y0, float x1, float y1, float zg, floa
 /* straight 4, the run to the line: both walls become shop fronts, big lit windows set back in deep frames with their
  * goods in silhouette, rain running down the glass, a door, a neon name standing off each fascia, an awning or a steel
  * canopy over it, and their light in long streaks on the wet road */
+/* sw shop_gap <0|1>: 0 = a lit name sign over every shop and every shop lit inside, as before; read when the race loads (game.h) */
+int shop_gap = 1;
 static void shop_fronts(const track *t, uint32_t seed) {
   uint32_t rs = seed ^ 0x5409;
   static const uint32_t win[6] = { 0xffa850, 0x50d8ff, 0xff60b8, 0x98ff60, 0xffc870, 0x9878ff };
   for (int side = -1; side <= 1; side += 2) {
-    float s = ST.shops_s0 + (side > 0 ? 5.0f : 0.0f);
+    float s = ST.shops_s0 + (side > 0 ? 5.0f : 0.0f), sign_s = -1e9f, lit_s = -1e9f;
     while (s < ST.shops_s1) {
       float w = 7.0f + 4.0f * frand(&rs);
       tsample a = track_at(t, s + w * 0.5f);
@@ -2487,6 +2489,14 @@ static void shop_fronts(const track *t, uint32_t seed) {
         continue;
       }
       pcol wc = hex(win[(int)(frand(&rs) * 5.99f)]);
+      /* a shop lit inside at least 18 m from the last lit one on this side, the ones between closed with a dim night light:
+       * every shop lit, 7 to 11 m apart, passed the view as bright windows between dark piers four times a second (the
+       * flash sweep's racer-drowned run, 78.6 s). sw shop_gap 0: every shop lit, as before */
+      float kl = 1.0f;
+      if (shop_gap) {
+        if (s - lit_s >= 18.0f) lit_s = s;
+        else kl = 0.15f;
+      }
       int g = frand(&rs) < 0.15f ? GR_BUZZ : GR_STEADY;
       pm *b = wall_frame(N.c[g], &a, side, 0.0f, 0.03f);
       /* the frame stands out of the wall so the glass sits back in it: deep piers at both ends, a stall riser under the
@@ -2527,8 +2537,8 @@ static void shop_fronts(const track *t, uint32_t seed) {
       pm_pop(b);
       /* the window, lit from inside: brighter under the shop light at the top, darker at the floor */
       pm_layer(b, PL_GLOW);
-      grad_quad(b, x0, wy0, x1, wy1, ZG, glow(wc, 0.2f), glow(wc, 0.6f));
-      pm_beam(b, V(x0 + 0.1f, wy1 - 0.15f, ZG + 0.1f), V(x1 - 0.1f, wy1 - 0.15f, ZG + 0.1f), 0.08f, glow(WARM, 2.6f)); /* the shop light */
+      grad_quad(b, x0, wy0, x1, wy1, ZG, glow(wc, 0.2f * kl), glow(wc, 0.6f * kl));
+      pm_beam(b, V(x0 + 0.1f, wy1 - 0.15f, ZG + 0.1f), V(x1 - 0.1f, wy1 - 0.15f, ZG + 0.1f), 0.08f, glow(WARM, 2.6f * kl)); /* the shop light */
       /* pendant lamps hanging in the shop */
       for (int k = 0, np = 1 + (int)((x1 - x0) / 2.5f); k < np; k++) {
         float px = x0 + (x1 - x0) * ((float)k + 0.5f) / (float)np, py = wy1 - 0.55f - 0.25f * frand(&rs);
@@ -2537,16 +2547,16 @@ static void shop_fronts(const track *t, uint32_t seed) {
         pm_layer(b, PL_GLOW);
         pm_push(b);
         pm_move(b, px, py, ZG + 0.03f);
-        pm_box_c(b, 0.26f, 0.12f, 0.02f, glow(WARM, 3.2f));
+        pm_box_c(b, 0.26f, 0.12f, 0.02f, glow(WARM, 3.2f * kl));
         pm_pop(b);
       }
       /* the door, warmer, with a lit transom */
-      grad_quad(b, dx0, 0.04f, dx1, 1.9f, ZG, glow(WARM, 0.55f), glow(WARM, 1.0f));
-      grad_quad(b, dx0, 1.98f, dx1, 2.3f, ZG, glow(wc, 0.9f), glow(wc, 1.2f));
+      grad_quad(b, dx0, 0.04f, dx1, 1.9f, ZG, glow(WARM, 0.55f * kl), glow(WARM, 1.0f * kl));
+      grad_quad(b, dx0, 1.98f, dx1, 2.3f, ZG, glow(wc, 0.9f * kl), glow(wc, 1.2f * kl));
       /* rain on the glass: wandering runs of water catching the shop light, and the street's reflection as a pale
        * slanting band */
       {
-        pcol rain = glow(pc_mix(wc, rgb(0.85f, 0.95f, 1.0f), 0.6f), 0.95f);
+        pcol rain = glow(pc_mix(wc, rgb(0.85f, 0.95f, 1.0f), 0.6f), 0.95f * kl);
         int nr = (int)((x1 - x0) * 2.2f);
         for (int k = 0; k < nr; k++) {
           float rx = x0 + 0.08f + (x1 - x0 - 0.16f) * frand(&rs), ry = wy0 + 0.1f + (wy1 - wy0 - 0.2f) * frand(&rs);
@@ -2556,7 +2566,7 @@ static void shop_fronts(const track *t, uint32_t seed) {
           pm_beam(b, V(mx, my, ZG + 0.012f), V(mx + (frand(&rs) - 0.5f) * 0.06f, y_end, ZG + 0.012f), 0.026f, rain);
         }
         float bx = x0 + 0.3f + (x1 - x0) * 0.5f * frand(&rs), bw = 0.35f + 0.3f * frand(&rs), sl = 0.55f;
-        pcol band = glow(pc_mix(wc, rgb(0.8f, 0.85f, 1.0f), 0.7f), 0.8f);
+        pcol band = glow(pc_mix(wc, rgb(0.8f, 0.85f, 1.0f), 0.7f), 0.8f * kl);
         pm_quad(b, V(bx, wy0 + 0.05f, ZG + 0.008f), V(bx + bw, wy0 + 0.05f, ZG + 0.008f), V(fminf(bx + bw + sl, x1 - 0.05f), wy1 - 0.05f, ZG + 0.008f),
                 V(fminf(bx + sl, x1 - 0.1f), wy1 - 0.05f, ZG + 0.008f), band);
       }
@@ -2580,15 +2590,22 @@ static void shop_fronts(const track *t, uint32_t seed) {
         pm_pop(b);
       }
       /* the name: a lit sign standing off the fascia on two arms, so it shows its edge and throws a shadow line */
+      /* a name sign at least 20 m from the last one on this side: one over every shop, 7 to 11 m apart, passed the view
+       * four times a second as bright bands on the dark fascias (the flash sweep's racer-drowned run, 78 s, the shops
+       * before the line). sw shop_gap 0: one over every shop, as before */
       float sw = fminf(w - 2.4f, 6.0f);
-      pm_layer(b, PL_METAL);
-      for (int k = -1; k <= 1; k += 2)
-        pm_beam(b, V(-0.6f + (float)k * sw * 0.35f, 2.75f, 0.5f), V(-0.6f + (float)k * sw * 0.35f, 2.75f, 0.86f), 0.06f, rgb(0.1f, 0.1f, 0.14f));
-      pm_push(b);
-      pm_move(b, -0.6f, 2.42f, 0.86f);
       pcol c1 = neon_pick(&rs), c2 = neon_pick(&rs);
-      neon_sign(b, sw, 0.48f, (int)(frand(&rs) * 4.99f), c1, c2, (uint32_t)(s * 7.0f) + 3u);
-      pm_pop(b);
+      int sstyle = (int)(frand(&rs) * 4.99f);
+      if (!shop_gap || s - sign_s >= 20.0f) {
+        sign_s = s;
+        pm_layer(b, PL_METAL);
+        for (int k = -1; k <= 1; k += 2)
+          pm_beam(b, V(-0.6f + (float)k * sw * 0.35f, 2.75f, 0.5f), V(-0.6f + (float)k * sw * 0.35f, 2.75f, 0.86f), 0.06f, rgb(0.1f, 0.1f, 0.14f));
+        pm_push(b);
+        pm_move(b, -0.6f, 2.42f, 0.86f);
+        neon_sign(b, sw, 0.48f, sstyle, c1, c2, (uint32_t)(s * 7.0f) + 3u);
+        pm_pop(b);
+      }
       /* over it, its own awning: striped cloth or a steel canopy with a lit edge */
       if (frand(&rs) < 0.6f) {
         pcol ac = frand(&rs) < 0.5f ? hex(0xd02070) : hex(0x1aa6c0), ab = frand(&rs) < 0.5f ? hex(0xe8e0f0) : hex(0x20204a);
@@ -2605,7 +2622,7 @@ static void shop_fronts(const track *t, uint32_t seed) {
         pm_beam(b, V(-w * 0.5f + 0.2f, 3.3f, 1.34f), V(w * 0.5f - 0.2f, 3.3f, 1.34f), 0.07f, glow(c1, 2.6f));
       }
       pm_pop(b);
-      pool_add(g, &a, side, 0, 2.6f, 9.0f + 3.0f * frand(&rs), wc, 0.42f);
+      pool_add(g, &a, side, 0, 2.6f, 9.0f + 3.0f * frand(&rs), wc, 0.42f * kl);
       s += w + 0.4f;
     }
   }

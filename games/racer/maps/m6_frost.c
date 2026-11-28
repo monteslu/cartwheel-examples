@@ -523,32 +523,36 @@ static float fwrap(float u, float v, int px, int py, int oct, uint32_t seed) {
 static uint8_t q8(float x) { return (uint8_t)(cw_clampf(x, 0, 1) * 255.0f + 0.5f); }
 
 /* trodden snow: soft drifts, two tyre ruts packed hard and blue, a polished middle, wind ripples along the road
- * and a few glints. u runs across the road (one repeat), v along it (one repeat per 8 m). */
-static void make_snow_road(t3_texture **map, t3_texture **nrm, t3_texture **rgh) {
-  const int W = 1024, H = 512;
+ * and a few glints. u runs across the road (one repeat), v along it: L road repeats of 8 m in one texture, so it comes
+ * round every 8 L metres. At L 1 its features (the photograph's 4 m repeat, the ruts' wobble) passed the camera nine and
+ * a half times a second at racing speed, a regular flicker at the bottom of the view (the flash sweep's racer-frost
+ * run, 94 s); at L 3 it is every 24 m. sw road_tile 0: L 1, as before */
+static void make_snow_road(t3_texture **map, t3_texture **nrm, t3_texture **rgh, int L) {
+  const int W = 1024, H = 512 * L;
   uint8_t *a = malloc((size_t)W * H * 4), *n = malloc((size_t)W * H * 4), *r = malloc((size_t)W * H * 4);
   float *ht = malloc(sizeof(float) * (size_t)W * H);
   for (int y = 0; y < H; y++)
     for (int x = 0; x < W; x++) {
       float u = ((float)x + 0.5f) / W, v = ((float)y + 0.5f) / H;
-      float drift = fwrap(u, v, 3, 2, 4, 5);
-      float ripple = fwrap(u, v, 44, 3, 2, 9);
+      float drift = fwrap(u, v, 3, 2 * L, 4, 5);
+      float ripple = fwrap(u, v, 44, 3 * L, 2, 9);
       float fine = hashf2(x, y, 3);
       float rut = 0;
       for (int k = 0; k < 2; k++) {
         float c = k ? 0.7f : 0.3f, d;
-        float wob = 0.012f * sinf(v * TAU_F * 2.0f + (float)k * 2.0f);
+        float wob = 0.012f * sinf(v * TAU_F * 2.0f * (float)L + (float)k * 2.0f);
         d = (u - c - wob) / 0.032f;
         rut += expf(-d * d);
       }
-      rut = cw_clampf(rut, 0, 1) * (0.7f + 0.3f * fwrap(u, v, 8, 4, 2, 21));
+      rut = cw_clampf(rut, 0, 1) * (0.7f + 0.3f * fwrap(u, v, 8, 4 * L, 2, 21));
       float centre = expf(-powf((u - 0.5f) / 0.1f, 2.0f));
       float edge = cw_smoothstep(0.1f, 0.0f, u) + cw_smoothstep(0.9f, 1.0f, u);
-      float tread = 0.5f + 0.5f * sinf(v * TAU_F * 16.0f + u * 40.0f);
+      float tread = 0.5f + 0.5f * sinf(v * TAU_F * 16.0f * (float)L + u * 40.0f);
       /* many tyres' thin tracks along the road, the photographed snow under it all (4 m a repeat wraps with the texture) */
-      float marks = cw_smoothstep(0.52f, 0.72f, fwrap(u, v, 90, 2, 3, 31));
+      float marks = cw_smoothstep(0.52f, 0.72f, fwrap(u, v, 90, 2 * L, 3, 31));
       float pr = 0.8f, pg = 0.83f, pb = 0.88f, ph = 0.5f;
-      tex_photo_at("terrain/frost/2_packed_albedo.png", u * 16.0f, v * 8.0f, 4.0f, &pr, &pg, &pb, &ph);
+      /* (L 3: the photograph once along the whole 24 m, drawn out along the road like packed tyre tracks) */
+      tex_photo_at("terrain/frost/2_packed_albedo.png", u * 16.0f, L > 1 ? v * 4.0f : v * 8.0f, 4.0f, &pr, &pg, &pb, &ph);
       float h = 0.5f + 0.18f * (drift - 0.5f) + 0.07f * (ripple - 0.5f) + 0.5f * (ph - 0.5f) - 0.3f * rut - 0.04f * rut * tread + 0.1f * edge - 0.05f * marks;
       float k = 0.82f + 0.3f * (drift - 0.5f) + 0.08f * (ripple - 0.5f) - 0.1f * marks;
       float pl = (pr + pg + pb) / 3.0f; /* (the photo's own contrast, its mean left to the snow's colour) */
@@ -590,6 +594,7 @@ static void make_snow_road(t3_texture **map, t3_texture **nrm, t3_texture **rgh)
   for (int k = 0; k < 3; k++) {
     t3_texture *t = t3_texture_new(W, H, src[k]);
     t->wrap_s = t->wrap_t = T3_REPEAT;
+    t->repeat = (t3_vec2){ 1.0f, 1.0f / (float)L };
     t->flip_y = false;
     t->generate_mipmaps = true;
     t->min_filter = T3_LINEAR_MIPMAP_LINEAR;
@@ -628,11 +633,12 @@ static void restyle_world(cw_node scene) {
     case TM_ROAD:
       if (c->surf == SURF_DIRT) {
         /* packed snow: the snow texture, a little blue, firm under the wheels */
-        static t3_texture *sm, *sn, *sr;
-        if (!sm) make_snow_road(&sm, &sn, &sr);
-        t3_material_set_texture(m, T3_MAP, sm);
-        t3_material_set_texture(m, T3_NORMAL_MAP, sn);
-        t3_material_set_texture(m, T3_ROUGHNESS_MAP, sr);
+        static t3_texture *sm[2], *sn[2], *sr[2];
+        int q = road_tile ? 1 : 0;
+        if (!sm[q]) make_snow_road(&sm[q], &sn[q], &sr[q], q ? 3 : 1);
+        t3_material_set_texture(m, T3_MAP, sm[q]);
+        t3_material_set_texture(m, T3_NORMAL_MAP, sn[q]);
+        t3_material_set_texture(m, T3_ROUGHNESS_MAP, sr[q]);
         t3_material_set_texture(m, T3_AO_MAP, NULL);
         m->normal_scale = (t3_vec2){ 1.0f, 1.0f };
         m->color = (t3_color){ 0.78f, 0.84f, 0.95f };
@@ -2857,6 +2863,7 @@ static void build_ledges(cw_node root, const track *t) {
   cw_info("frost: %d rock ledges on the steep faces", n);
 }
 
+static cw_node FROST_SUN; /* the moon (the scene's Sun) */
 static void frost_scenery(cw_node scene, const track *t, uint32_t seed) {
   THIN = game_planned_views() > 1 ? 0.5f : 1.0f;
   (void)seed;
@@ -3004,12 +3011,21 @@ static void frost_scenery(cw_node scene, const track *t, uint32_t seed) {
   }
   if (!getenv("FROST_NOCAVE")) build_cave(root, t);
   SKY.env = cw_node_get(scene, "Env");
+  FROST_SUN = cw_node_get(scene, "Sun");
 }
 
+int frost_shade = 1; /* sw frost_shade (game.h) */
 static void frost_frame(float alpha, double time) {
   (void)alpha;
   land_frame();
   float t = (float)time;
+  /* the moon's shadows on the snow at 55 percent: at full dark the firs' and the corner boards' shadows across the road
+   * passed the view four times a second, dark bands on the bright snow (the flash sweep's racer-frost run, 14 s); the
+   * aurora and the snow's own light fill them. sw frost_shade 0: full dark, as before */
+  if (cw_node_valid(FROST_SUN)) {
+    t3_light *L = (t3_light *)cw_node3d_object(FROST_SUN);
+    if (L && L->shadow) L->shadow->intensity = frost_shade ? 0.55f : 1.0f;
+  }
   /* a development aid: FROST_CAM=x,y,z,tx,ty,tz puts the first view's camera there looking at the target */
   static float dcam[6];
   static int dcam_state = -1;

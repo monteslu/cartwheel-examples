@@ -45,6 +45,7 @@ static const char *const R_FLAME[] = { "amount", "36", "lifetime", "0.34", "life
   "local_coords", "false", NULL };
 int fx_splash_once = 1;
 int fx_cam_soft = 1;
+int fx_trick_soft = 1;
 static const char *const R_SPRAY[] = { "amount", "70", "lifetime", "0.7", "lifetime_random", "0.4", "emission_shape", "BOX",
   "emission_extents", "vec3(0.9, 0.05, 0.2)", "direction", "vec3(0, 1, -0.3)", "spread", "50", "speed_min", "3", "speed_max", "9",
   "gravity", "vec3(0, -16, 0)", "draw_mode", "STRETCHED", "stretch", "0.03", "size", "0.04", "size_random", "0.5",
@@ -528,7 +529,10 @@ static void on_event(const sim *s, const struct sim_event *e) {
     break;
   }
   case EV_TRICK:
-    if (ka) sparkle_burst(s->k[a].p, up, 1, 0.85f, 0.3f);
+    /* a trick's sparkles from 16 m out from a camera: on the kart a chase camera follows they were a white cloud over the
+     * middle of the view, and with a boost after it, four flashes in a second there (the flash sweep's Mesa Run round,
+     * 53 s); the HUD says TRICK! there. sw trick_soft 0: sparkles anywhere, as before */
+    if (ka && (!fx_trick_soft || dist2_to_cams(s->k[a].p) > 16.0f * 16.0f)) sparkle_burst(s->k[a].p, up, 1, 0.85f, 0.3f);
     break;
   case EV_BOOST: {
     if (!ka) break;

@@ -2551,6 +2551,17 @@ static void fair_tick(const sim *s, int ticks) {
   (void)s, (void)ticks;
 }
 
+/* sw fair_calm <0|1>: 0 = the haunted house's windows and porch light snap dark and lit at random as before (game.h) */
+int fair_calm = 1;
+/* a sag that swells and fades: 0..1..0 over a hashed one of every few 0.6 s slots, else 0 */
+static float gutter(float t, uint32_t salt) {
+  float c = floorf(t / 0.6f), u = t / 0.6f - c;
+  uint32_t h = (uint32_t)(int32_t)c * 2654435761u ^ salt * 2246822519u;
+  h ^= h >> 15, h *= 2246822519u, h ^= h >> 13;
+  if ((h & 3u) != 0) return 0;
+  return 0.5f - 0.5f * cosf(6.2831853f * u);
+}
+
 static void fair_frame(float alpha, double time) {
   (void)alpha;
   land_frame();
@@ -2563,8 +2574,12 @@ static void fair_frame(float alpha, double time) {
       float v = 0.16f + 0.84f * expf(-5.5f * f);
       GM[set * 3 + k]->color = (t3_color){ v, v, v };
     }
+  /* the haunted house's windows and porch light gutter like old bulbs: now and then a set sags nearly dark and recovers
+   * over half a second. They snapped between dark and lit at random, up to eight times a second (31 to 38 and 17
+   * radians a second multiplied). sw fair_calm 0: as before */
   for (int k = 0; k < 2; k++) {
-    float v = sinf(t * (31.0f + 7.0f * (float)k)) * sinf(t * 17.3f + (float)k) > 0.82f ? 0.15f : 0.95f;
+    float v = fair_calm ? 0.95f - 0.8f * gutter(t, 17u + (uint32_t)k * 31u)
+                        : sinf(t * (31.0f + 7.0f * (float)k)) * sinf(t * 17.3f + (float)k) > 0.82f ? 0.15f : 0.95f;
     GM[GM_FLICK + k]->color = (t3_color){ v, v, v };
   }
   life_frame(t);
@@ -2573,7 +2588,7 @@ static void fair_frame(float alpha, double time) {
     cw_node3d_set_position(CHAIN, V3(CHAIN_DIR.x * off, CHAIN_DIR.y * off, CHAIN_DIR.z * off));
   }
   if (cw_node_valid(LIGHT_HAUNTED)) {
-    float fl = 0.5f + 0.5f * (sinf(t * 23.0f) * sinf(t * 9.1f) > 0.55f ? 0.1f : 1.0f);
+    float fl = fair_calm ? 1.0f - 0.45f * gutter(t, 5u) : 0.5f + 0.5f * (sinf(t * 23.0f) * sinf(t * 9.1f) > 0.55f ? 0.1f : 1.0f);
     cw_node_set(LIGHT_HAUNTED, "energy", cw_val_float(700.0f * fl));
   }
   for (int i = 0; i < nspin; i++) cw_node3d_set_quaternion(SPIN[i].n, t3_quat_from_axis_angle(SPIN[i].axis, SPIN[i].rate * t + SPIN[i].phase));

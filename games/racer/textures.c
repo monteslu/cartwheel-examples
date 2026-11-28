@@ -1059,7 +1059,20 @@ static void g_rust(float u, float v, texel *t) {
  * tex_kerb sets them, the generic kind below uses red and white. Edges are scuffed and chipped. A kart at speed passes
  * the stripes at the edge of the view 20 times a second, so they are soft-edged (each blends into the next over a
  * fifth of a metre) and B is held within 0.25 of A's brightness (a white stripe reads as a pale grey beside red):
- * crisp red and white stripes were a regular 20 Hz flicker in the corner of the screen (the flash sweep, racer-salt) */
+ * crisp red and white stripes were a regular 20 Hz flicker in the corner of the screen (the flash sweep, racer-salt).
+ * A stripe is held short of saturated red (in linear light its red at most 72 percent of the three, mixed toward its own
+ * grey): where a raised walk or a bend brings the kerb to the bottom of the view, saturated red stripes passing 14 times a
+ * second were red flashes there (Rustwheel Fairgrounds' boardwalk at 30 s, Overgrowth Temple at 62 s). sw kerb_sat 1:
+ * the stripes in full saturated red, as before, set before the race loads (the control) */
+int kerb_sat = 0;
+static float lin1(float c) { return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f); }
+static float srgb1(float c) { return c <= 0.0031308f ? c * 12.92f : 1.055f * powf(c, 1.0f / 2.4f) - 0.055f; }
+static void hold_red(float c[3]) {
+  float l[3] = { lin1(c[0]), lin1(c[1]), lin1(c[2]) }, y = 0.2126f * l[0] + 0.7152f * l[1] + 0.0722f * l[2];
+  for (int i = 0; i < 24 && l[0] > 0.72f * (l[0] + l[1] + l[2]); i++) /* toward the grey of the same luminance, a step at a time */
+    for (int k = 0; k < 3; k++) l[k] += (y - l[k]) * 0.08f;
+  for (int k = 0; k < 3; k++) c[k] = srgb1(l[k]);
+}
 static float KA[3] = { 0.9f, 0.2f, 0.15f }, KB[3] = { 0.95f, 0.95f, 0.95f };
 static void g_stripes(float u, float v, texel *t) {
   float n = fbm(u, v, 8, 4, 381), fine = h01((int)(u * 256), (int)(v * 256), 382);
@@ -1273,6 +1286,7 @@ const tex_set *tex_kerb(const float a[3], const float b[3]) {
   if (nkerb == 8) return tex_get(TEX_PAINT_STRIPES);
   const kind_info *k = &INFO[TEX_PAINT_STRIPES];
   memcpy(KA, a, sizeof KA), memcpy(KB, b, sizeof KB);
+  if (!kerb_sat) hold_red(KA), hold_red(KB);
   texel *tx = calloc((size_t)k->w * k->h, sizeof(texel));
   for (int y = 0; y < k->h; y++)
     for (int x = 0; x < k->w; x++) k->gen((x + 0.5f) / k->w, (y + 0.5f) / k->h, &tx[y * k->w + x]);
@@ -1281,6 +1295,17 @@ const tex_set *tex_kerb(const float a[3], const float b[3]) {
   free(tx);
   KA[0] = 0.9f, KA[1] = 0.2f, KA[2] = 0.15f, KB[0] = KB[1] = KB[2] = 0.95f;
   return &KERBS[nkerb++].set;
+}
+
+/* the kerb sets are made again at their next use (sw kerb_sat) */
+void tex_forget_kerbs(void) {
+  for (int i = 0; i < nkerb; i++) {
+    tex_set *s = &KERBS[i].set;
+    t3_release(s->map), t3_release(s->normal), t3_release(s->rough), t3_release(s->ao);
+    if (s->emit) t3_release(s->emit);
+  }
+  nkerb = 0;
+  memset(KERBS, 0, sizeof KERBS);
 }
 
 /* a set at another repeat: the texture keeps the repeat, so it is a copy, made once per (kind, repeat) and shared */

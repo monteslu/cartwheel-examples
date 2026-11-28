@@ -99,6 +99,7 @@ static int look_override(void) {
   return e && *e ? atoi(e) : -1;
 }
 
+int road_tile = 1; /* sw road_tile (game.h) */
 static t3_material *road_material(const map_look *L, int surf, int road_tex) {
   int kind = road_tex;
   float rough_k = 1.0f;
@@ -112,7 +113,11 @@ static t3_material *road_material(const map_look *L, int surf, int road_tex) {
   }
   /* the surfaces with a look of their own keep their own colours; only the map's road surface is tinted */
   t3_material *m = phys(surf == SURF_ROAD ? tint(L->road, 0.85f) : lin(1, 1, 1), 1.0f, kind == TEX_ROAD_METAL ? 0.3f : 0.0f); /* (rusted, painted plate: at 0.8 a dusk sky left it black) */
-  tex_apply(m, kind, 1, 1, 1.0f, 1.0f);
+  /* ice repeats every 24 m along the road, not every 8: its bright scratches and cracks under a glossy sheen came round
+   * under the camera nearly five times a second at racing speed, a regular flicker over the bottom of the view (the flash
+   * sweep's racer-frost run, 42 s, on the lake). sw road_tile 0: every 8 m, as before (and Frostbite Pass's packed snow,
+   * maps/m6_frost.c), set before the race loads */
+  tex_apply(m, kind, 1, kind == TEX_ROAD_ICE && road_tile ? 1.0f / 3.0f : 1.0f, 1.0f, 1.0f);
   if (kind != TEX_ROAD_GLASS && kind != TEX_ROAD_ICE) m->diffuse_roughness = rough_diffuse(); /* dusty and flat at grazing angles, not plastic */
   /* road_rough scales the texture's roughness map (1 = as made; a map that wants it glossier lowers it) */
   if (surf == SURF_ROAD) rough_k = L->road_rough > 0 ? L->road_rough / 0.75f : 1.0f;

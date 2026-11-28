@@ -444,14 +444,28 @@ extern int kartgfx_contact;
 extern int kartgfx_kart_lens;
 /* sw shield_fade <0|1>: 0 = a shield bubble switched on and off in a frame, as before (kartgfx.c) */
 extern int kartgfx_shield_fade;
-/* sw cage_soft <0|1>: 0 = Wreck Orbit's corkscrew rings glow as bright as before, read when the map is built (maps/m8_orbit.c) */
+/* sw cage_soft <0|1|n>: 0 = Wreck Orbit's corkscrew rings glow as bright as before, n of 2 or more at n tenths; read when the map is built (maps/m8_orbit.c) */
 extern int orbit_cage_soft;
-/* sw sign_gap <0|1>: 0 = a corner's chevron boards 10 m apart as before, read when the map is built (dressing.c) */
+/* sw sign_gap <0|1|n>: 0 = a corner's chevron boards 10 m apart as before, n of 2 or more seven boards n m apart; read when the map is built (dressing.c) */
 extern int deco_sign_gap;
 /* sw drowned_calm <0|1>: 0 = Drowned Downtown's neon stutters, its holograms flicker, its lightning strikes with three echoes and its wall signs stand a bay apart, as before; the signs are placed when the race loads (maps/m2_drowned.c) */
 extern int drowned_calm;
+/* sw shop_gap <0|1>: 0 = Drowned Downtown's shops each carry a lit name sign and are all lit inside, as before; read when the race loads (maps/m2_drowned.c) */
+extern int shop_gap;
 /* sw tunnel_dash <0|1>: 1 = a tunnel's lamp strip in dashes as before, set before the race loads (textures.c) */
 extern int tunnel_dash;
+/* sw refinery_calm <0|1>: 0 = Cinder Refinery's lightning strikes three times in a third of a second, its weld light buzzes, its torches pulse at 11 Hz, its fire lamps flicker at 4 and 8 Hz and its beacons snap on and off, as before (maps/m4_refinery.c) */
+extern int refinery_calm;
+/* sw refinery_bays <0|1>: 0 = Cinder Refinery's tunnel band changes colour at every frame and its pipe tunnel's slits stand 11 m apart, as before; read when the map is built (maps/m4_refinery.c) */
+extern int refinery_bays;
+/* sw fair_calm <0|1>: 0 = Rustwheel Fairgrounds' haunted house windows and porch light snap dark and lit at random, as before (maps/m3_fair.c) */
+extern int fair_calm;
+/* sw frost_shade <0|1>: 0 = Frostbite Pass's moon shadows full dark, as before (maps/m6_frost.c) */
+extern int frost_shade;
+/* sw road_tile <0|1>: 0 = the ice road's texture and Frostbite Pass's packed snow repeat every 8 m (the snow's photograph every 4 m), as before; set before the race loads (world.c, maps/m6_frost.c) */
+extern int road_tile;
+/* sw arena_pads <0|1>: 0 = an arena's boost strips a near-black plate under chevrons lit at 3, as before; read when the arena is built (arena.c) */
+extern int arena_pads;
 /* sw jump_hold <0|1>: 1 = a jump's flight holds the chase camera at the lip like a fall, as it once did (main.c) */
 extern int racer_jump_hold;
 

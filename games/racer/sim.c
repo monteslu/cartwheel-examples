@@ -777,7 +777,7 @@ static void hazards_step(sim *s) {
 
 /* ── items ───────────────────────────────────────────────────────────── */
 
-/* the odds by position (after Mario Kart 8's datamined tables): the leader gets defence (oil, mines, a shield), the
+/* the odds by position (the usual kart racing rule of rubber banding by place): the leader gets defence (oil, mines, a shield), the
  * middle the attack (missiles, the homing one only there), the back speed (turbos, the triple) and the Shockwave */
 static const uint8_t ITEM_W[IT_KINDS][MAXK] = {
   [IT_TURBO] = { 6, 14, 18, 18, 16, 14, 10, 8 },
@@ -793,7 +793,7 @@ static const uint8_t ITEM_W[IT_KINDS][MAXK] = {
   [IT_BOMB] = { 0, 2, 6, 10, 12, 14, 14, 12 },
 };
 /* metres behind the leader that count as each position for the odds: a kart far back draws from the back's table
- * whatever its place (Mario Kart 8 picks by distance; place alone gave a kart half a length behind the leader the
+ * whatever its place (picked by distance; place alone gave a kart half a length behind the leader the
  * same as one a straight away) */
 static const float ITEM_GAP_M[MAXK] = { 0, 12, 30, 60, 100, 150, 220, 300 };
 

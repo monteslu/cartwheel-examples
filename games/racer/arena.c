@@ -7,6 +7,8 @@
 #include "cartwheel/math.h"
 #include "props.h"
 #include "props_gen.h"
+#include "textures.h"
+#include "game.h"
 
 static const piece ARENA_PIECES[] = {
   WALLS(0, 0),
@@ -549,11 +551,16 @@ static void terr_gfx(cw_node root, const arena_def *ad, uint32_t seed) {
   pmc_finish(c, root, "ArenaRock", true, d->side_tex ? d->side_tex : d->tex);
 }
 
+int arena_pads = 1; /* sw arena_pads (game.h) */
+
 /* the shapes of one look (and one gate: 0 the ones that never go) as one batch under parent */
 static void draw_look(cw_node parent, const arena_rt *rt, int look, int gate, uint32_t seed) {
   const arena_look *L = &rt->def->look[look];
   pmc *c = pmc_new(look == AL_FLOOR ? 30.0f : 48.0f, seed + (uint32_t)look * 31u + (uint32_t)(gate + 64) * 977u);
-  if (L->tex_m > 0) pmc_texture_metres(c, L->tex_m);
+  /* an ice floor's texture three times as large (sw road_tile): the ice is a road's texture, and its frost edges and
+   * polished lines crossed a kart every few metres, a regular flicker at the bottom of the view at 5 Hz (the flash
+   * sweep's Frost Lake round, 18 s) */
+  if (L->tex_m > 0) pmc_texture_metres(c, L->tex_m * (L->tex == TEX_ROAD_ICE && road_tile ? 3.0f : 1.0f));
   int count = 0;
   for (int i = 0; i < rt->n; i++) {
     const arena_prim *p = &rt->prim[i];
@@ -628,7 +635,10 @@ void arena_gfx_build(cw_node scene, const arena_rt *rt, uint32_t seed) {
   if (rt->nboost > 0) {
     /* the boost strips: a dark plate and lit chevrons on it pointing the way it throws you */
     pmc *c = pmc_new(48.0f, seed + 971u);
-    pcol hot = glow(hex(0xff9a2e), 3.0f), plate = hex(0x2a2a30);
+    /* a mid grey plate and chevrons lit at 1.2: a near-black plate under chevrons lit at 3 passed under the camera as
+     * black and blazing bands five times a second, flashes over the bottom of the view (the flash sweep's Mesa Run
+     * round, 17 s). sw arena_pads 0: as before */
+    pcol hot = glow(hex(0xff9a2e), arena_pads ? 1.2f : 3.0f), plate = hex(arena_pads ? 0x6a6c74 : 0x2a2a30);
     for (int i = 0; i < rt->nboost; i++) {
       const struct arena_boost_rt *o = &rt->boost[i];
       pm *b = pmc_at(c, o->at);

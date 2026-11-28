@@ -198,6 +198,7 @@ static struct {
   t3_vec3 arc_top;
   int arc_light;
   t3_sprite *arc_glow;
+  t3_material *arc_mat, *arc_halo;  /* the bolts' and the sky glow's own: they fade with the stroke */
   /* welding robots */
   struct {
     t3_object *turret, *arm1, *arm2;
@@ -205,6 +206,7 @@ static struct {
     float phase;
     int em;
     t3_sprite *spark;
+    t3_material *spark_mat; /* its own, so the torch's glow can swell and fade */
   } rob[2];
   int nrob;
   uint32_t seed;
@@ -1276,6 +1278,10 @@ static void tunnel_lights(int ti, float spacing, float base, uint32_t colour) {
   (void)t;
 }
 
+/* sw refinery_bays <0|1>: 0 = the tunnel band changing colour at every frame and the pipe tunnel's slits 11 m apart, as
+ * before; read when the map is built (game.h) */
+int refinery_bays = 1;
+
 /* Ring frames, cable trays and a painted band in a tunnel from sample a to b: the plain tube read as one smooth pipe.
  * The frames stay over 2.4 m up the arch and the band lies flat on the wall, so nothing stands in a lane. */
 static void tunnel_ribs(pmc *c, int a, int b, pcol rib, pcol band0, pcol band1) {
@@ -1315,7 +1321,9 @@ static void tunnel_ribs(pmc *c, int a, int b, pcol rib, pcol band0, pcol band1) 
       t3_vec3 h0 = v3add(v3add(s->p, v3mul(s->r, (float)e * (s->hw - 0.06f))), v3mul(s->u, 0.75f));
       t3_vec3 h1 = v3add(v3add(n->p, v3mul(n->r, (float)e * (n->hw - 0.06f))), v3mul(n->u, 0.75f));
       t3_vec3 g0 = v3add(h0, v3mul(s->u, 0.5f)), g1 = v3add(h1, v3mul(n->u, 0.5f));
-      pcol bc = (k & 1) ? band0 : band1;
+      /* the band changes colour every fourth frame (24 m): a change every frame (6 m) passed the view three and a half
+       * times a second at racing speed, a regular flicker down the side of the screen. sw refinery_bays 0: as before */
+      pcol bc = ((refinery_bays ? k / 4 : k) & 1) ? band0 : band1;
       pm_quad(w, h0, h1, g1, g0, bc), pm_quad(w, h1, h0, g0, g1, bc);
     }
     pm_pop(w);
@@ -1580,7 +1588,9 @@ static void tunnel_pipes(int ti) {
   /* inside: slits like the first tunnel but red, fewer */
   pmc *ic = pmc_new(60, 611u);
   int n = 0;
-  for (float s = (float)a + 8.0f; s < (float)b - 4.0f; s += 11.0f, n++) {
+  /* the slits 18 m apart: at 11 m their red glow passed the view three and a half times a second at racing speed, four
+   * flashes in a second on the right of the screen (the flash sweep's racer-refinery run, 50 s). sw refinery_bays 0: 11 m */
+  for (float s = (float)a + 8.0f; s < (float)b - 4.0f; s += refinery_bays ? 18.0f : 11.0f, n++) {
     tsample q = track_at(t, s);
     for (int side = -1; side <= 1; side += 2) {
       pm *sl = frame_pm(ic, &q, (float)side * (q.hw - 0.24f), 2.9f);
@@ -1759,18 +1769,21 @@ static void lightning_tower(void) {
   t3_vec3 tip = v3add(base, V3(0, H * 1.0f + 1.0f, 0));
   R.arc_top = tip;
   t3_material *am = glow_mat(NULL, true);
+  R.arc_mat = am;
   for (int i = 0; i < 5; i++) {
     t3_mesh *me = put(R.dyn, arc_geo(500u + (uint32_t)i * 13u, 95.0f, 46.0f), am, tip, false, false);
     me->base.visible = false;
     R.arc[i] = &me->base;
   }
-  R.arc_glow = halo_at(R.dyn, R.halo_blue, tip, 60.0f);
+  R.arc_halo = halo_material(0.55f, 0.7f, 1.0f);
+  R.arc_glow = halo_at(R.dyn, R.arc_halo, tip, 60.0f);
+  t3_release(R.arc_halo); /* the sprite holds it */
   T3_OBJ(R.arc_glow)->visible = false;
   R.arc_light = lamp_new(v3add(tip, V3(0, -8.0f, 0)), 0xaac4ff, 14000.0f, 300.0f, 2, 360.0f);
   /* the lit foot: furnace glow and a halo so the tower reads at a distance */
   halo_at(R.dyn, R.halo_mat, v3add(base, V3(0, 3.0f, 0)), 26.0f);
   /* a lightning rod mast and a small fenced compound round the foot */
-  cw_info("refinery: lightning tower at s=%.0f (%.0f, %.0f)", s, base.x, base.z);
+  cw_info("refinery: lightning tower at s=%.0f (%.0f, %.0f, %.0f), tip %.0f", s, base.x, base.y, base.z, tip.y);
 }
 
 /* ── welding robots on a jig beside the start straight ───────────────────────────────────────────── */
@@ -1852,13 +1865,16 @@ static void robots(void) {
     R.rob[r].turret = turret, R.rob[r].arm1 = arm1, R.rob[r].arm2 = arm2;
     R.rob[r].base = rb, R.rob[r].phase = (float)r * 2.1f;
     R.rob[r].jig = c, R.rob[r].along = along;
-    R.rob[r].spark = halo_at(R.dyn, R.halo_blue, c, 5.0f);
+    R.rob[r].spark_mat = halo_material(0.55f, 0.7f, 1.0f);
+    R.rob[r].spark = halo_at(R.dyn, R.rob[r].spark_mat, c, 5.0f);
+    t3_release(R.rob[r].spark_mat); /* the sprite holds it */
     int em = emit_new(REC_SPARKS, "WeldSparks", c, 2, 160.0f, 3.5f, 0.7f, (float)r * 1.2f);
     R.rob[r].em = em;
   }
   R.nrob = 2;
   /* a weld light that jitters (blue-white) while a robot is working */
   lamp_new(v3add(c, V3(0, 3.0f, 0)), 0xbcd8ff, 380.0f, 55.0f, 3, 90.0f);
+  cw_info("refinery: welding robots at (%.0f, %.0f, %.0f)", c.x, c.y, c.z);
 }
 
 /* ── a rail siding of tankers ────────────────────────────────────────────────────────────────────── */
@@ -2885,6 +2901,18 @@ static void dev_camera(void) {
   cw_node3d_snapshot(cam);
 }
 
+/* sw refinery_calm <0|1>: 0 = the lightning's three snapping strokes, the weld light's buzz, the torch's 11 Hz pulse, the
+ * fire lamps' 4 and 8 Hz flicker and the beacons' hard blink, as before (game.h) */
+int refinery_calm = 1;
+/* how far robot r's arc is struck at time t, 0..1: it welds for 70 percent of a 3.5 s cycle (the robots 1.2 s apart),
+ * swelling in over a fifth of a second and fading out over a third */
+static float weld_level(float t, int r) {
+  float ph = fmodf(t + (float)r * 1.2f, 3.5f), on = 3.5f * 0.7f;
+  float a = fminf(ph / 0.2f, 1.0f), b = ph < on ? 1.0f : fmaxf(0.0f, 1.0f - (ph - on) / 0.33f);
+  a = a * a * (3 - 2 * a), b = b * b * (3 - 2 * b);
+  return a * b;
+}
+
 static void scenery_frame(float alpha, double time) {
   land_frame();
   (void)alpha;
@@ -2906,8 +2934,27 @@ static void scenery_frame(float alpha, double time) {
     R.lava_tex[i]->offset = (t3_vec2){ fmodf(t * 0.006f * (float)(i + 1), 1.0f), fmodf(t * 0.011f, 1.0f) };
     R.lava_mat[i]->emissive_intensity = 2.0f + 0.5f * sinf(t * 1.1f + (float)i * 2.0f);
   }
-  /* lightning: a flash every few seconds, three quick strokes, a different bolt each time */
-  {
+  /* lightning: a stroke every few seconds, a different bolt each time. It swells in a sixth of a second and fades over
+   * a second: the bolt, its sky glow and its light. It was three strokes in a third of a second, each jumping in
+   * brightness every frame, the glow 40 to 80 m across switched on and off with them. sw refinery_calm 0: as before */
+  if (refinery_calm) {
+    const float cyc = 3.3f;
+    int slot = (int)floorf(t / cyc);
+    float ph = t - (float)slot * cyc;
+    uint32_t h = hh((uint32_t)slot, 99u);
+    float u = fminf(ph / 0.16f, 1.0f), k = ph < 0.16f ? u * u * (3 - 2 * u) : expf(-(ph - 0.16f) * 3.2f);
+    if (hf(h, 2) < 0.18f || ph > 1.8f) k = 0;
+    int v = (int)(h % 5u);
+    for (int i = 0; i < 5; i++)
+      if (R.arc[i]) R.arc[i]->visible = k > 0.02f && i == v;
+    R.flash = k;
+    if (R.arc_mat) R.arc_mat->color = (t3_color){ k, k, k };
+    if (R.arc_glow) {
+      T3_OBJ(R.arc_glow)->visible = k > 0.01f;
+      R.arc_halo->color = (t3_color){ 0.55f * k, 0.7f * k, 1.0f * k };
+      t3_object_set_scale(R.arc_glow, 40.0f + 40.0f * k, 40.0f + 40.0f * k, 1);
+    }
+  } else {
     const float cyc = 3.3f;
     int slot = (int)floorf(t / cyc);
     float ph = t - (float)slot * cyc;
@@ -2918,27 +2965,43 @@ static void scenery_frame(float alpha, double time) {
     for (int i = 0; i < 5; i++)
       if (R.arc[i]) R.arc[i]->visible = on && i == v;
     R.flash = on ? 0.65f + 0.35f * hf(h, (uint32_t)(ph * 60.0f)) : 0.0f;
+    if (R.arc_mat) R.arc_mat->color = (t3_color){ 1, 1, 1 };
     if (R.arc_glow) {
       T3_OBJ(R.arc_glow)->visible = on;
+      R.arc_halo->color = (t3_color){ 0.55f, 0.7f, 1.0f };
       t3_object_set_scale(R.arc_glow, 40.0f + 40.0f * R.flash, 40.0f + 40.0f * R.flash, 1);
     }
   }
   for (int i = 0; i < R.nlt; i++) {
     lamp *l = &R.lt[i];
     float k = 1.0f;
-    if (l->kind == 0) k = 0.84f + 0.16f * sinf(t * 11.0f + l->phase) + 0.07f * sinf(t * 27.0f + l->phase * 3.0f) + 0.04f * sinf(t * 53.0f + l->phase);
+    /* the fire lamps sway under 3 Hz and the weld light swells in as the arc is struck, wavers and fades out when it
+     * stops; they flickered at 4 and 8 Hz, and the weld light switched on and off and buzzed at 4 and 16 Hz
+     * (61 and 37 radians a second). sw refinery_calm 0: as before */
+    if (l->kind == 0)
+      k = refinery_calm ? 0.86f + 0.1f * sinf(t * 11.0f + l->phase) + 0.04f * sinf(t * 7.3f + l->phase * 3.0f)
+                        : 0.84f + 0.16f * sinf(t * 11.0f + l->phase) + 0.07f * sinf(t * 27.0f + l->phase * 3.0f) + 0.04f * sinf(t * 53.0f + l->phase);
     else if (l->kind == 2) k = R.flash;
     else if (l->kind == 3) {
-      float on = fmodf(t, 3.5f) < 3.5f * 0.7f ? 1.0f : 0.0f;
-      k = on * (0.6f + 0.4f * sinf(t * 61.0f) * sinf(t * 37.0f));
+      if (refinery_calm) k = fmaxf(weld_level(t, 0), weld_level(t, 1)) * (0.85f + 0.15f * sinf(t * 9.0f)); /* the one light for both robots */
+      else {
+        float on = fmodf(t, 3.5f) < 3.5f * 0.7f ? 1.0f : 0.0f;
+        k = on * (0.6f + 0.4f * sinf(t * 61.0f) * sinf(t * 37.0f));
+      }
     }
     l->l->intensity = l->base * l->gate * k;
     l->l->base.visible = l->gate > 0.01f && (l->kind != 2 || R.flash > 0.0f) && (l->kind != 3 || k > 0.0f); /* a dark light costs nothing */
   }
   for (int i = 0; i < R.nbc; i++) {
     beacon *b = &R.bc[i];
-    bool on = fmodf(t + b->phase, b->period) < b->period * b->duty;
-    float v = on ? 1.0f : 0.05f;
+    float v;
+    if (refinery_calm) { /* each beat swells and fades (a raised cosine over its lit share); it snapped on and off */
+      float q = fmodf(t + b->phase, b->period) / (b->period * fminf(b->duty * 1.6f, 1.0f));
+      v = q < 1.0f ? 0.05f + 0.95f * (0.5f - 0.5f * cosf(6.2831853f * q)) : 0.05f;
+    } else {
+      bool on = fmodf(t + b->phase, b->period) < b->period * b->duty;
+      v = on ? 1.0f : 0.05f;
+    }
     b->m->color = (t3_color){ v, v, v };
     b->halo->color = (t3_color){ b->hb[0] * v, b->hb[1] * v, b->hb[2] * v };
   }
@@ -2964,8 +3027,15 @@ static void scenery_frame(float alpha, double time) {
     t3_object_set_rotation(R.rob[r].arm2, a2, 0, 0);
     bool welding = fmodf(t + (float)r * 1.2f, 3.5f) < 3.5f * 0.7f;
     float f = welding ? 0.7f + 0.3f * sinf(t * 70.0f + (float)r) : 0.0f;
+    float g = 1.0f;
+    if (refinery_calm) { /* the torch's glow swells in and fades out with the arc and wavers under 3 Hz; it pulsed at 11 Hz */
+      g = weld_level(t, r);
+      f = g * (0.8f + 0.2f * sinf(t * 8.0f + (float)r));
+      welding = g > 0.01f;
+    }
     t3_object_set_position(R.rob[r].spark, tgt.x, tgt.y + 0.2f, tgt.z);
     t3_object_set_scale(R.rob[r].spark, 2.0f + 2.2f * f, 2.0f + 2.2f * f, 1);
+    R.rob[r].spark_mat->color = (t3_color){ 0.55f * g, 0.7f * g, 1.0f * g };
     T3_OBJ(R.rob[r].spark)->visible = welding;
     if (R.rob[r].em >= 0) cw_node3d_set_position(R.em[R.rob[r].em].n, V3(tgt.x, tgt.y + 0.3f, tgt.z)), R.em[R.rob[r].em].at = tgt;
   }
