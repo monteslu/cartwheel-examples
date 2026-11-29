@@ -3,6 +3,12 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## v0.36.0
+
+- **Every game**: built on cartwheel engine v0.92.0 (from v0.91.0). The engine's debug channel gains `screen`, which says where nodes are on the picture (a 3D node's meshes as a box through its view's camera, a control's rectangle, a 2D node's point) in drawable and canvas pixels, per view in split screen, and `screen watch`, which boxes up to 16 nodes at the end of every frame into the debug field screen.box, for overlays that follow things in a recording. Nothing else in the engine changed, so every program table is unchanged (the build's table check passes)
+- **racer**: Each kart's node is named by its slot, Kart0 to Kart7 (Kart0 is the first player's), where every kart was named Kart, so `screen Kart0` boxes one kart on the picture
+- **Tests**: checks run for this engine move. Every game builds and passes its button prompt, art and version checks, its cart runs on WebGPU (derby past its loading screen, 300 frames), and its cart has no missing program state on GL or WebGPU through romdev. In racer the first player's kart, with its shadow off (kshadow 0 0), is boxed by `screen watch Kart0` at four points just after the start of a race on GL and WebGPU: the box holds 92 to 100% of the pixels that hiding the kart changes; another kart's box and the kart's own box moved aside hold none of them
+
 ## v0.35.2
 
 - **racer**: An arena's chase camera stays level and never whips round. A kart spun by a hit, tumbling down a slope or flung through the air no longer turns or rolls the view: the camera keeps the world's up, looks the way the kart is going, turns at most 1.2 radians a second while the kart is out of hand and 2.4 for a second after while it comes round behind it again, and rolls at most 0.6 radians a second. Another kart out of hand (spun, tumbling or in the air) shrinks away from a camera from 7 m out instead of 4 m, so one flung over beside it no longer turns its dark tyres and pale underside to the view in turn (Twin Spires, 36 s). It never sits in a wall, trim or cover: over a low one it rises and looks over it, otherwise it comes in before it, never nearer than 2.5 m, and eases back out. A kart tumbling down Floodgate's spillway rolled the view under its dark bridge, four flashes in a second (15.6 s). There is still no screen shake; hits rumble the pad. The debug switch sw cam_calm 0 brings the old camera back

@@ -6,6 +6,7 @@
  *
  * Everything here is a function of the simulation's numbers (render only, nothing feeds back): the fixed tick runs
  * the springs, the frame blends the last two poses. */
+#include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
@@ -105,7 +106,10 @@ void kartgfx_build(cw_node parent, const sim *s) {
       cw_rim_light_apply(K.rig[i].mat[S_PAINT], &d);
       cw_rim_light_apply(K.rig[i].mat[S_PAINT2], &d);
     }
-    K.node[i] = hang(parent, "Kart", K.rig[i].root);
+    /* named by its slot (Kart0 is the first player's), so the debug channel's `screen Kart0` boxes one kart on the picture */
+    char kart_name[16];
+    snprintf(kart_name, sizeof kart_name, "Kart%d", i);
+    K.node[i] = hang(parent, kart_name, K.rig[i].root);
     /* drawn between the last two ticks, as the cameras are: a kart stepped at the tick rate under a smooth camera
      * twitched forward and back on a screen whose frames do not line up with the ticks */
     cw_node_set(K.node[i], "interpolate", cw_val_bool(!getenv("RACER_NOINTERP"))); /* RACER_NOINTERP: the old way, a control */
