@@ -3,6 +3,13 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## v0.35.0
+
+- **Every game**: built on cartwheel engine v0.91.0 (from v0.90.0), with the same three.c v0.187.26. At High the engine's water draws the meshes that cross its surface (a hull, a rider's legs, a post) into the refraction at the view's own size, so their outline under the line stays sharp. Racer's program table was generated again for the new water shaders; the other tables are unchanged
+- **racer**: Drowned Downtown, the dam and Salt Flats draw as before: at the same seed frames 600 and 1200 of the race (Salt Flats 600) are the same bit for bit on GL and WebGPU, and the dam's tunnel at 1700, 1850 and 2000 on GL, no mesh crossing the water in view there
+- **Tests**: the engine's gate runner now runs a tool gate on the WebGPU axis with the backend argument it takes. The gates that run both backends themselves and take `--webgpu` say so (`"gpuArg": "--webgpu"`: racer-newcomer, chromite-rules and 19 more), and so do the gates whose part or task has no WebGPU leg of its own (`"webgpu": false`: quality-range-1 to -8 and quality-grounding-derby-1 to -4, each fixed to one backend with the WebGPU parts run on the GL axis, and save-store, which reads save files). chromite-rules runs on WebGPU for the first time and passes. tests/bikemesa-rides.mjs takes `--gpu gl|webgpu` beside `--gl` and `--webgpu` (a backend value is no longer read as a ride's name)
+- **Tests**: checks run for this engine move. Every game builds (native, and release carts) and passes its button prompt, art and version checks, its self-playing cart runs on WebGPU (derby past its loading screen, 300 frames), and its cart has no missing program state on GL or WebGPU through romdev with a preset switch in every run. racer-drowned and racer-dam pass on GL and WebGPU, and the flash sweep's water map entries (racer-drowned, racer-dam, racer-temple) pass on GL and WebGPU through romdev with their controls (racer-drowned-storm, racer-drowned-shops, racer-dam-dash, racer-dam-splash, racer-temple-kerb) failing as they must
+
 ## v0.34.2
 
 - **racer**: Kerb stripes are held short of saturated red (a red stripe mixed toward its own grey until red is at most 72 percent of its light). Where Rustwheel Fairgrounds' boardwalk and Overgrowth Temple's climb to the arch bring the kerb along the bottom of the view, saturated red stripes passing 14 times a second were red flashes there (14 in a second at 30 s on the fairgrounds, 4 at 62 s in the temple). The debug switch sw kerb_sat 1, sent before the race loads, brings the full red back

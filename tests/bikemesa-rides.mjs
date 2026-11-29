@@ -11,7 +11,7 @@
 // Ranges, never a loop over frames: a stretch of held input is one request (an input sequence); the waits look at
 // the state every 10 frames. The request count is printed for each ride.
 //
-//   node tests/bikemesa-rides.mjs [ride ...] [--gl | --webgpu]
+//   node tests/bikemesa-rides.mjs [ride ...] [--gl | --webgpu | --gpu gl|webgpu]
 import { ROMDEV_HOST, ROMDEV_PORT } from './lib/romdev-url.mjs';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { request } from 'node:http';
@@ -22,13 +22,16 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'out', 'bikemesa-rides');
 mkdirSync(OUT, { recursive: true });
 const argv = process.argv.slice(2);
-const only = argv.filter((a) => !a.startsWith('--'));
+const only = argv.filter((a, i) => !a.startsWith('--') && argv[i - 1] !== '--gpu');
 // --trace N: also print the ride every N ticks (diagnosis: where the bike is when)
 // --no-control: the rides alone (tuning a ride's timing; never a gate run)
 const NO_CONTROL = argv.includes('--no-control');
 const TRACE = argv.includes("--trace") ? +argv[argv.indexOf("--trace") + 1] : 0;
 const only2 = only.filter((a) => !/^\d+$/.test(a));
-const BACKENDS = argv.includes('--gl') ? ['gl'] : argv.includes('--webgpu') ? ['webgpu'] : ['gl', 'webgpu'];
+// --gpu gl|webgpu: one backend, as tests/gate.mjs tells a tool gate its axis (the same as --gl or --webgpu)
+const GPU = argv.includes('--gpu') ? argv[argv.indexOf('--gpu') + 1] : null;
+const BACKENDS = argv.includes('--gl') || GPU === 'gl' ? ['gl'] : argv.includes('--webgpu') || GPU === 'webgpu' ? ['webgpu'] : ['gl', 'webgpu'];
+if (GPU && GPU !== 'gl' && GPU !== 'webgpu') { console.log(`FAIL --gpu takes gl or webgpu, not ${GPU}`); process.exit(2); }
 const RIDES = JSON.parse(readFileSync(process.env.BIKEMESA_RIDES || join(ROOT, 'tests', 'bikemesa-rides.json'), 'utf8')).filter((r) => !only2.length || only2.includes(r.name));
 // a ride by the cart's own touch controls (drawn only in native builds since the hosts draw the on-screen pad) plays
 // its "hostPad" input here: the presses the host's pad sends for the same touches, from the same ticks

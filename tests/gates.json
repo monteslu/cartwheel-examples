@@ -2211,6 +2211,7 @@
   {
     "name": "bikemesa-rides",
     "script": "tests/bikemesa-rides.mjs",
+    "gpuArg": "--gpu",
     "note": "BikeMesa's ride gates on the cart through romdev, GL and WebGPU, timed from the game's state: the menus pressed through as each screen comes up (or a start request), then the input in ticks from the countdown's GO (debug field ride.start). Tricks off the jumps (a backflip, a no-hander PERFECT, a hop onto Powder Line's high deck, the touch controls' hop, pose and superman backflip, a quad backflip on the moon), the lanes (a partial ramp, the pinch's barrier, lane changes, a rear-end, nudges, a landing on a rider, the loop side by side, a four-player race to the results) and the wrecking ball. Each ride's named state must equal its expect and the WebGPU leg the GL leg's; each ride's control (another input or no start) must miss expect"
   },
   {
@@ -4854,6 +4855,7 @@
   {
     "name": "racer-jump-camera",
     "script": "tests/racer-jump-camera.mjs",
+    "gpuArg": "--webgpu",
     "note": "racer through romdev, GL and WebGPU: the chase camera follows the kart over every jump of every map (each jump from 60 m before its take-off with the gas held, and one lap with the gas held): from the take-off to 45 frames after the landing the kart stays framed (its middle within 0.5 of the screen's middle across, -0.8 to 0.3 up and down, 3 to 12 m from the eye), the camera is never held as for a fall, and the eye's change of velocity in a frame stays under 250 mm/f2 (no cut, no shake). A fall off the side of the orbit's road still holds the camera where it began. Control: sw jump_hold 1 (the flight held at the lip like a fall, then cut back on the landing) must fail on every map."
   },
   {
@@ -4924,41 +4926,49 @@
   {
     "name": "quality-range-1",
     "script": "tests/quality-range-1.mjs",
+    "webgpu": false,
     "note": "the GPU time of each graphics preset in play at 1080p on the test GPU, GL (racer; the engine's tools/quality-range.mjs over tests/quality-range-scenes.json): no preset dearer than the one above it, Ultra not under High, Very Low and Low under the share of High measured for each game. Control: every preset drawing High must fail"
   },
   {
     "name": "quality-range-2",
     "script": "tests/quality-range-2.mjs",
+    "webgpu": false,
     "note": "the GPU time of each graphics preset in play at 1080p on the test GPU, WebGPU (racer; the engine's tools/quality-range.mjs over tests/quality-range-scenes.json): no preset dearer than the one above it, Ultra not under High, Very Low and Low under the share of High measured for each game. Control: every preset drawing High must fail"
   },
   {
     "name": "quality-range-3",
     "script": "tests/quality-range-3.mjs",
+    "webgpu": false,
     "note": "the GPU time of each graphics preset in play at 1080p on the test GPU, GL (BikeMesa; the engine's tools/quality-range.mjs over tests/quality-range-scenes.json): no preset dearer than the one above it, Ultra not under High, Very Low and Low under the share of High measured for each game. Control: every preset drawing High must fail"
   },
   {
     "name": "quality-range-4",
     "script": "tests/quality-range-4.mjs",
+    "webgpu": false,
     "note": "the GPU time of each graphics preset in play at 1080p on the test GPU, WebGPU (BikeMesa; the engine's tools/quality-range.mjs over tests/quality-range-scenes.json): no preset dearer than the one above it, Ultra not under High, Very Low and Low under the share of High measured for each game. Control: every preset drawing High must fail"
   },
   {
     "name": "quality-range-5",
     "script": "tests/quality-range-5.mjs",
+    "webgpu": false,
     "note": "the GPU time of each graphics preset in play at 1080p on the test GPU, GL (derby, pugball; the engine's tools/quality-range.mjs over tests/quality-range-scenes.json): no preset dearer than the one above it, Ultra not under High, Very Low and Low under the share of High measured for each game. Control: every preset drawing High must fail"
   },
   {
     "name": "quality-range-6",
     "script": "tests/quality-range-6.mjs",
+    "webgpu": false,
     "note": "the GPU time of each graphics preset in play at 1080p on the test GPU, WebGPU (derby, pugball; the engine's tools/quality-range.mjs over tests/quality-range-scenes.json): no preset dearer than the one above it, Ultra not under High, Very Low and Low under the share of High measured for each game. Control: every preset drawing High must fail"
   },
   {
     "name": "quality-range-7",
     "script": "tests/quality-range-7.mjs",
+    "webgpu": false,
     "note": "the order between presets with 15% slack (chromite on WebGPU: Low 6.75 ms, Medium 5.96); the GPU time of each graphics preset in play at 1080p on the test GPU, GL (bomberdude, chromite, spout; the engine's tools/quality-range.mjs over tests/quality-range-scenes.json): no preset dearer than the one above it, Ultra not under High, Very Low and Low under the share of High measured for each game. Control: every preset drawing High must fail"
   },
   {
     "name": "quality-range-8",
     "script": "tests/quality-range-8.mjs",
+    "webgpu": false,
     "note": "the order between presets with 15% slack (chromite on WebGPU: Low 6.75 ms, Medium 5.96); the GPU time of each graphics preset in play at 1080p on the test GPU, WebGPU (bomberdude, chromite, spout; the engine's tools/quality-range.mjs over tests/quality-range-scenes.json): no preset dearer than the one above it, Ultra not under High, Very Low and Low under the share of High measured for each game. Control: every preset drawing High must fail"
   },
   {
@@ -5004,116 +5014,139 @@
   {
     "name": "quality-grounding-derby-1",
     "script": "tests/quality-grounding-derby-1.mjs",
+    "webgpu": false,
     "note": "nothing floats in derby at night, Very Low on GL: its autopilot's bout every 50 frames from 300 to 900 keeps 90% of the shadows High draws at the casters' bases over the sweep and 80% in each frame of 5 bases or more (the engine's tests/quality-grounding.mjs: a wall or a row of stands judged at the foot nearest the camera, what stands around the camera not judged). Controls: each frame and the whole sweep with no shadows must fail"
   },
   {
     "name": "quality-grounding-derby-2",
     "script": "tests/quality-grounding-derby-2.mjs",
+    "webgpu": false,
     "note": "nothing floats in derby at night, Low on GL: its autopilot's bout every 50 frames from 300 to 900 keeps 90% of the shadows High draws at the casters' bases over the sweep and 80% in each frame of 5 bases or more (the engine's tests/quality-grounding.mjs: a wall or a row of stands judged at the foot nearest the camera, what stands around the camera not judged). Controls: each frame and the whole sweep with no shadows must fail"
   },
   {
     "name": "quality-grounding-derby-3",
     "script": "tests/quality-grounding-derby-3.mjs",
+    "webgpu": false,
     "note": "nothing floats in derby at night, Very Low on WebGPU: its autopilot's bout every 50 frames from 300 to 900 keeps 90% of the shadows High draws at the casters' bases over the sweep and 80% in each frame of 5 bases or more (the engine's tests/quality-grounding.mjs: a wall or a row of stands judged at the foot nearest the camera, what stands around the camera not judged). Controls: each frame and the whole sweep with no shadows must fail"
   },
   {
     "name": "quality-grounding-derby-4",
     "script": "tests/quality-grounding-derby-4.mjs",
+    "webgpu": false,
     "note": "nothing floats in derby at night, Low on WebGPU: its autopilot's bout every 50 frames from 300 to 900 keeps 90% of the shadows High draws at the casters' bases over the sweep and 80% in each frame of 5 bases or more (the engine's tests/quality-grounding.mjs: a wall or a row of stands judged at the foot nearest the camera, what stands around the camera not judged). Controls: each frame and the whole sweep with no shadows must fail"
   },
   {
     "name": "save-store",
     "script": "tests/save-store.mjs",
+    "webgpu": false,
     "note": "every game keeps its save in the engine save store, one \"progress\" slot: for each of the seven, natively, the last old one-struct save and an older version load exactly as a store slot of the same bytes (the older one as its prefix), differ from the defaults, and leave the file a store whose slot holds the old fields. Control: the same runs with CW_TEST_SAVE_NO_IMPORT=1 (the old struct not imported) must fail all three checks in every game."
   },
   {
     "name": "ies-floods",
     "script": "tests/ies-floods.mjs",
+    "gpuArg": "--webgpu",
     "note": "derby (arena 1 at dusk) and pugball (the night stadium) through romdev, GL and WebGPU: paused at one moment, every lit flood is drawn with its IES profile (lights.ies: derby 4, pugball 4 or more), the profile changes at least 0.2% of the picture by more than 16 levels and the picture is not darker (mean at least 98% of the plain floods). Control: sw no_ies 1 / sw ies 0 (plain cones) draws none with a profile and fails the count check."
   },
   {
     "name": "motion-blur",
     "script": "tests/motion-blur.mjs",
+    "gpuArg": "--webgpu",
     "note": "racer and pugball through romdev, GL and WebGPU: the game opens the motion blur shutter only at speed (cam.blur >= 250: racer under a boost in a solo race, pugball from 14 m/s to supersonic) and closes it after; racer never opens it with two views. Control: sw blur 0 never opens it and fails the opening check."
   },
   {
     "name": "pugball-newcomer",
     "script": "tests/pugball-newcomer.mjs",
+    "gpuArg": "--webgpu",
     "note": "pugball through romdev, GL and WebGPU, by the pad and only what the screen shows: the first kickoff teaches how to drive (the throttle is on the triggers) and P1 reaches the cat, alone and with a second pad that joined on the team sheet and idles (split screen: the line in both views). Control: sw split_how 0 (the line left out of split screen, as before) leaves P1, pushing the stick as anyone tries first, short of the cat."
   },
   {
     "name": "bikemesa-newcomer",
     "script": "tests/bikemesa-newcomer.mjs",
+    "gpuArg": "--webgpu",
     "note": "bikemesa through romdev, GL and WebGPU, by the screen's prompts: alone to the results, and with a second pad that joined the rider pick and idles (P1 starts now, the idle seat sits the race out). Control: sw idle_wait 1 keeps P1 on the pick."
   },
   {
     "name": "derby-newcomer",
     "script": "tests/derby-newcomer.mjs",
+    "gpuArg": "--webgpu",
     "note": "derby through romdev, GL and WebGPU: the controls hint stays up until each player gives it gas, on one screen and in every split view, with a second pad joined and idle. Control: sw hint_countdown 1 (the hint only during the countdown, none in split screen)."
   },
   {
     "name": "derby-floor",
     "script": "tests/derby-floor.mjs",
+    "gpuArg": "--webgpu",
     "note": "derby through romdev, GL and WebGPU, High and Low: top-down over the bowl, the floor's brightness autocorrelation at the old tile's 6 m period is at most two thirds of the old floor's, with patch variation, luma spread, dark ground and pixel detail held; 12 s into the bout the CPU drivers have churned the dirt (tyre tracks: churned texels grow, 2 % of the floor goes darker than without the churn; four-way split at High and Low keeps the old floor's luma spread and dark ground). Controls: sw old_floor 1 (the floor as one repeated 6 m tile) shows the repeat; sw no_churn 1 fails the churn check."
   },
   {
     "name": "bikemesa-grass-wind",
     "script": "tests/bikemesa-grass-wind.mjs",
+    "gpuArg": "--webgpu",
     "note": "bikemesa's cart through romdev, GL and WebGPU, track 1 with the rider waiting at the start: the verge grass sways on the GPU (at least 1 % of the picture changes over 15 frames) and no program is missing. Control: sw still_grass 1 (no wind) leaves the frames all but equal."
   },
   {
     "name": "derby-opening",
     "script": "tests/derby-opening.mjs",
+    "gpuArg": "--webgpu",
     "note": "derby through romdev, GL and WebGPU, studies run in the cart without drawing: twenty quick matches with a newcomer in the default car (no bout under half an engine ten seconds in, none wrecked inside 20 s, the median wreck at 45 s or later); damage that drives (hits by a front wheel pull the car, a battered flank grips less, a hurt engine tops out lower); three weight classes (the light sedan quickest, the heavy van toughest, wins per start within 20% of the mean over 200 CPU bouts); GL and WebGPU agree bit for bit. Controls: sw no_classes 1 (every body alike) fails the opening and drives every body the same, sw no_handling_damage 1 runs straight."
   },
   {
     "name": "derby-beat",
     "script": "tests/derby-beat.mjs",
+    "gpuArg": "--webgpu",
     "note": "derby_ram through romdev, GL and WebGPU: a big hit on P1's car gets the beat (the bout steps one tick in three for a moment) and rumbles P1's pad; the camera has no shake path. Control: sw no_beat 1, the same hit with no beat."
   },
   {
     "name": "pugball-feel",
     "script": "tests/pugball-feel.mjs",
+    "gpuArg": "--webgpu",
     "note": "pugball through romdev, GL and WebGPU: a fresh save's Exhibition plays any stadium; the kickoff countdown keeps off the cat; in a goal mouth the chase camera keeps the pug in the picture, clear of the posts and crossbar; boosting to supersonic opens the view (the FOV kick); MOON CAT keeps the cat up half as long again. Controls: sw exhibition_locked 1, sw kick_dodge 0, sw cam_posts 0, sw fov_kick 0 (the old behaviour) each fail their part."
   },
   {
     "name": "spout-newcomer",
     "script": "tests/spout-newcomer.mjs",
+    "gpuArg": "--webgpu",
     "note": "spout through romdev, GL and WebGPU, by the pad: a newcomer climbs the first spout by what the screen shows (holds up, braces when a wave front is drawn coming down its stream, hops when stuck) within 60 s and with no wash, alone and with a second pad that pressed once and idles (nothing changes). Control: sw hide_waves 1 (no wave fronts to read) gets it washed down."
   },
   {
     "name": "spout-feel",
     "script": "tests/spout-feel.mjs",
+    "gpuArg": "--webgpu",
     "note": "spout through romdev, GL and WebGPU: the first spout asks something (study hazards 1: the climber that only holds up is washed on every seed, the one that braces for the waves it sees is not and is as quick); the HUD never covers the pipe above the spider through a climb; a clean climb wins a paper medal. Controls: sw old_hazards 1 lets the holder up untouched, sw old_hud 1 covers the pipe."
   },
   {
     "name": "racer-newcomer",
     "script": "tests/racer-newcomer.mjs",
+    "gpuArg": "--webgpu",
     "note": "racer through romdev, GL and WebGPU, by the screen's prompts: a race starts alone, and in split screen with a second pad that joined and idles (P1's START NOW, the idle seat sits the race out). Control: sw idle_wait 1 keeps P1 on the ride pick."
   },
   {
     "name": "bomberdude-newcomer",
     "script": "tests/bomberdude-newcomer.mjs",
+    "gpuArg": "--webgpu",
     "note": "bomberdude through romdev, GL and WebGPU, by the screen: QUICK BATTLE from the title, a bomb dropped and stood on, then the line on screen says how a knocked-out player rides the rim; P1 presses the button it names and has thrown a bomb within ten seconds of the knockout, and the round ends; again with a second pad that joined and idles. Control: ride_hint 0 (nothing said to a knocked-out person, as before) leaves P1 without a throw."
   },
   {
     "name": "chromite-rules",
     "script": "tests/chromite-rules.mjs",
+    "gpuArg": "--webgpu",
     "note": "chromite natively on GL: one GAME OVER on the results card (control sw double_over 1 draws two); under the modern rules {fire} on the card continues the run (control classic: the title); modern rules, an enemy that gets past costs score and the chain, never a ship (control sw rules 1, classic, spends ships); the chain and point-blank kills pay more than flat kills on the fight script (control sw no_chain 1); a boss that falls holds the fight 3 ticks, rumbles and turns its fire into score chips (control never fires); a boss at 45% has lost three of six plates and charges its second attack (control unhurt); the super bomb cancels rounds into chips (control armed only)."
   },
   {
     "name": "chromite-newcomer",
     "script": "tests/chromite-newcomer.mjs",
+    "gpuArg": "--webgpu",
     "note": "chromite through romdev, GL and WebGPU: a newcomer with a person's reaction delay (12 to 18 ticks), aim error and missed rounds, playing by what the world draws (view.enemies, view.rounds), beats level 1 and its command craft taking at most one continue: study newcomer 20 in the cart (at least 12 of 20; control sw old_boss 1, the original craft, at most 2), and the same bot at the pad from power-on beside a second pad that pressed Start and idles (--leg pad; --control-cart takes the release before the change)."
   },
   {
     "name": "racer-slow-finish",
     "script": "tests/racer-slow-finish.mjs",
+    "gpuArg": "--webgpu",
     "note": "racer through romdev, GL and WebGPU: a newcomer who sits at the lights for two and a half minutes, then holds the gas steered by the assist alone, finishes the first race though the computer field was home more than 40 s before. Control: sw dnf_any 1 (40 s after the first kart home, a computer one too) ends the race with the player short of the line."
   },
   {
     "name": "racer-wheel-alias",
     "script": "tests/racer-wheel-alias.mjs",
+    "gpuArg": "--webgpu",
     "note": "racer: no wheel reads as rolling backwards (the wagon-wheel effect). The drawing rule (models.c rig_wheel_roll: crisp spokes and tread at a crawl, then smeared spokes whose drawn turn is capped under a third of their gap, then a blurred rim and a smooth tyre) run over 0 to 100 m/s and back for every vehicle at 24 to 240 frames a second, uneven frames too: every frame of every rim and tyre is blurred or turns forward by at most 0.45 of its gap (the painted spoke the same against a turn), crisp parts turn with the wheel. Then the cart through romdev, GL and WebGPU, in each vehicle from the grid and from 90 m/s down: the cart records the player's rear wheel as drawn every frame, every frame passes and the rule run over the same frame steps draws the same. Controls: the old rule (crisp at the true turn) must fail the sweep, and sw wheel_alias 1 must fail on the cart."
   },
   {
@@ -5124,11 +5157,13 @@
   {
     "name": "racer-grounded",
     "script": "tests/racer-grounded.mjs",
+    "gpuArg": "--webgpu",
     "note": "racer through romdev, GL and WebGPU, every map: on a race built below High (as Auto builds one on a slow machine, and three or four views do) the player's kart throws its shadow on the road and darkens it where it meets it at every preset (the same paused frame with and without them); and over a lap with the bot at the wheel the cart measures every frame each kart's drawn tyres against the road under them, none more than 50 mm above it while its physics wheels are on it. Controls: sw sun_short 1 with sw contact 0 (the sun's shadow camera 70 m deep below High, which ended short of the road, and no dark under the karts) leaves nothing under the kart; sw wheel_lag 1 (the wheels drawn a tick behind the chassis) puts karts above the road. Over the same lap the cart counts runs of frames each kart is drawn 30 to 250 mm above the road (gap.run_*): none longer than 30 frames, a hop that low; control gap lift 80 (the player's kart drawn 80 mm up) must be caught."
   },
   {
     "name": "bikemesa-low-programs",
     "script": "tests/bikemesa-low-programs.mjs",
+    "gpuArg": "--webgpu",
     "note": "bikemesa's cart through romdev, GL and WebGPU, at Very Low and Low: the title, the rider pick alone and in split screen, and track 1's first seconds report no state without a program (cw.three.missing stays 0). Control: --control-cart with a cart built before the fix reports its 2 missing states at Low on WebGPU."
   }
 ]
