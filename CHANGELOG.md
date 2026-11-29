@@ -3,6 +3,10 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## v0.35.1
+
+- **Tests**: a native gate run may take 10 minutes (tests/gate.mjs sets CW_RUN_TIMEOUT_MS unless it is already set; CI sets its own hour). The engine runner's 2 minute default stopped racer-dam's native WebGPU run at frame 2631 of 3000 on a slower GPU shared with another job (22 frames a second, its 2 GB of video memory full), while the race still played; alone the run takes 62 s there, beside another race 103 s. No GPU fault and no crash: the kernel log has no GPU errors, and the run finishes the race when it is given the time. With the limit back at 2 minutes and the gate given 50 s, the gate fails as the earlier run did
+
 ## v0.35.0
 
 - **Every game**: built on cartwheel engine v0.91.0 (from v0.90.0), with the same three.c v0.187.26. At High the engine's water draws the meshes that cross its surface (a hull, a rider's legs, a post) into the refraction at the view's own size, so their outline under the line stays sharp. Racer's program table was generated again for the new water shaders; the other tables are unchanged
