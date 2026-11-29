@@ -636,8 +636,9 @@ static void g_wall_concrete(float u, float v, texel *t) {
   t->ao = 0.9f + 0.1f * n - joint * 0.5f - ties * 0.6f - pit * 0.3f - groove * 0.2f;
 }
 
-/* yellow and black hazard stripes on painted steel, scuffed and dented */
-static void g_wall_hazard(float u, float v, texel *t) {
+/* yellow and black hazard stripes on painted steel, scuffed and dented. soft: an arena trim's, ochre on dark slate (see
+ * TEX_TRIM_HAZARD) */
+static void hazard(float u, float v, texel *t, bool soft) {
   float n = fbm(u, v, 8, 5, 221), fine = h01((int)(u * 512), (int)(v * 512), 222);
   float diag = fractf((u + v) * 8 + 0.02f * (fbm(u, v, 4, 2, 223) - 0.5f));
   float yel = sstep(0.46f, 0.5f, diag) * (1 - sstep(0.96f, 1.0f, diag)) + (1 - sstep(0.0f, 0.04f, diag)) * 0;
@@ -645,8 +646,8 @@ static void g_wall_hazard(float u, float v, texel *t) {
   float scuff = sstep(0.66f, 0.8f, fbm2(u, v, 3, 14, 4, 224)) * (1 - sstep(0.3f, 0.8f, u * 4));
   float chip = sstep(0.68f, 0.78f, fbm(u, v, 24, 3, 225));
   float dirt = (1 - sstep(0.0f, 0.5f, u * 4)) * 0.4f + 0.2f * sstep(0.5f, 0.75f, fbm2(u, v, 2, 30, 3, 226));
-  float yr = 0.95f, yg = 0.74f, yb = 0.08f;
-  rgb(t, mixf(0.07f, yr, yel), mixf(0.07f, yg, yel), mixf(0.075f, yb, yel));
+  float yr = soft ? 0.8f : 0.95f, yg = soft ? 0.63f : 0.74f, yb = soft ? 0.16f : 0.08f, dk = soft ? 0.27f : 0.07f;
+  rgb(t, mixf(dk, yr, yel), mixf(dk * 0.96f, yg, yel), mixf(dk * 0.9f + 0.005f, yb, yel));
   mixc(t, 0.5f, 0.5f, 0.5f, scuff * 0.55f);
   mixc(t, 0.42f, 0.44f, 0.46f, chip * 0.8f); /* bare steel where the paint chipped */
   mixc(t, 0.2f, 0.17f, 0.12f, dirt);
@@ -663,6 +664,9 @@ static void g_wall_hazard(float u, float v, texel *t) {
   t->rough = 0.5f + 0.2f * n + 0.3f * chip - 0.15f * yel;
   t->ao = 0.88f + 0.12f * n - lip * 0.3f - bolt * 0.1f;
 }
+
+static void g_wall_hazard(float u, float v, texel *t) { hazard(u, v, t, false); }
+static void g_trim_hazard(float u, float v, texel *t) { hazard(u, v, t, true); }
 
 /* corrugated sheet metal: 0.25 m ribs, faded teal paint worn through to orange rust, drip streaks, rivet rows */
 static void g_wall_rust(float u, float v, texel *t) {
@@ -1174,6 +1178,7 @@ static const kind_info INFO[TEX_KINDS] = {
   [TEX_ROAD_GLASS] = { g_road_glass, RD, 1.2f, "glass" },
   [TEX_WALL_CONCRETE] = { g_wall_concrete, WL, 3.0f, "concrete wall" },
   [TEX_WALL_HAZARD] = { g_wall_hazard, WL, 2.5f, "hazard wall" },
+  [TEX_TRIM_HAZARD] = { g_trim_hazard, WL, 2.5f, "hazard trim" },
   [TEX_WALL_RUST] = { g_wall_rust, WL, 4.0f, "rust wall" },
   [TEX_WALL_BRICK] = { g_wall_brick, WL, 4.0f, "brick" },
   [TEX_WALL_FACADE] = { g_wall_facade, WL, 6.0f, "building facade" },

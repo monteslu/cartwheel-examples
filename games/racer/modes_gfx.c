@@ -43,6 +43,8 @@ static struct {
   int ngate, gate[32];
   float gate_t[32];             /* the time it went (0: standing) */
   float as_hit[ASSAULT_MAXO];   /* 0..1: the flash after a hit */
+  int as_hold[ASSAULT_MAXO];    /* ticks a hit keeps the marker lit (sw blast_calm) */
+  int as_step[ASSAULT_MAXO];    /* the tick its envelope last stepped */
   int as_tick;
   int tele_tick;
   t3_geometry *geo[16];
@@ -253,7 +255,10 @@ static void assault_frame(const sim *s, float t) {
     for (int e = 0; e < s->ev_n; e++)
       if (s->ev[e].kind == EV_OBJ && s->ev[e].b == OE_HIT) {
         int o = (int)s->ev[e].k;
-        if (o >= 0 && o < ASSAULT_MAXO) M.as_hit[o] = 1.0f;
+        if (o >= 0 && o < ASSAULT_MAXO) {
+          if (fx_blast_calm) M.as_hold[o] = 12;
+          else M.as_hit[o] = 1.0f;
+        }
       }
   }
   for (int o = 0; o < d->nobjs && o < ASSAULT_MAXO; o++) {
@@ -263,7 +268,17 @@ static void assault_frame(const sim *s, float t) {
     M.as_mark[o]->visible = live;
     if (!live) continue;
     float hit = M.as_hit[o];
-    M.as_hit[o] = fmaxf(hit - 1.0f / 20.0f, 0);
+    /* (sw blast_calm) a hit swells the marker in over 6 ticks and holds it lit while the shots keep landing, then it fades
+     * over most of a second: it snapped to white at every shot, and a pump under fire from a pack flashed several times a
+     * second by the camera. sw blast_calm 0: as before */
+    if (fx_blast_calm) {
+      if (s->tick != M.as_step[o]) {
+        M.as_step[o] = s->tick;
+        if (M.as_hold[o] > 0) M.as_hold[o]--, M.as_hit[o] = fminf(1, hit + 1.0f / 6.0f);
+        else M.as_hit[o] = fmaxf(hit - 1.0f / 45.0f, 0);
+      }
+      hit = M.as_hit[o] * M.as_hit[o] * (3 - 2 * M.as_hit[o]) * 0.6f;
+    } else M.as_hit[o] = fmaxf(hit - 1.0f / 20.0f, 0);
     float c[3] = { 1.0f, 0.78f, 0.22f };
     if (b->kind == AO_HOLD && s->as_holder[o] == -2) { /* contested: a 1.5 Hz pulse toward red, never a switch */
       float on = 0.5f + 0.5f * sinf(t * 9.4f);
@@ -273,7 +288,15 @@ static void assault_frame(const sim *s, float t) {
     M.as_ring_mat[o]->color = lc, M.as_wall_mat[o]->color = lc, M.as_beam_mat[o]->color = lc;
     float frac = b->kind == AO_DESTROY && b->hp > 0 ? (float)s->as_hp[o] / (float)b->hp : 1.0f;
     float rate = 2.0f + 6.0f * (1.0f - frac);
-    M.as_ring_mat[o]->opacity = 0.6f + 0.3f * sinf(t * rate) + 0.3f * hit;
+    /* (sw glow_disc) the ring on the deck is fainter while a camera is over it or by it: a chase camera running round a
+     * pump on Deepwell swept its pale gold band across the bottom of the view, with the pump's housing and its glowing
+     * foot (arena.c) four flashes in a second (the flash sweep: Deepwell, 33 s). Whole from 12 m outside it */
+    float rr = b->kind == AO_DESTROY ? b->r + 2.5f : b->r, near_k = 1;
+    if (arena_glow_disc) {
+      float cd = sqrtf(fx_cam_dist2((t3_vec3){ b->x, b->y, b->z + ARENA_CZ }));
+      near_k = 0.4f + 0.6f * cw_clampf((cd - rr) / 12.0f, 0, 1);
+    }
+    M.as_ring_mat[o]->opacity = (0.6f + 0.3f * sinf(t * rate) + 0.3f * hit) * near_k;
     M.as_beam_mat[o]->opacity = 0.12f + 0.06f * sinf(t * rate * 0.7f) + 0.3f * hit;
     if (M.as_wall[o]) {
       float held = b->kind == AO_HOLD && b->hp > 0 ? (float)s->as_hp[o] / (float)(b->hp * TICK_HZ) : 0;

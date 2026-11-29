@@ -466,7 +466,17 @@ extern int frost_shade;
 extern int road_tile;
 /* sw arena_pads <0|1>: 0 = an arena's boost strips a near-black plate under chevrons lit at 3, as before; read when the arena is built (arena.c) */
 extern int arena_pads;
+/* sw trim_soft <0|1>: 0 = an arena's hazard trims yellow on near-black, as before; read when the arena is built (arena.c) */
+extern int arena_trim_soft;
+/* sw wall_tile <0|1>: 0 = an arena's concrete walls, cover and trims repeat their texture at the map's own size, as before; read when the arena is built (arena.c) */
+extern int arena_wall_tile;
+/* sw glow_disc <0|1>: 0 = the glowing rings on the deck round an assault objective's foot at full glow (read when the arena is built, arena.c) and its gold marker ring whole by a camera (modes_gfx.c), as before */
+extern int arena_glow_disc;
 /* sw jump_hold <0|1>: 1 = a jump's flight holds the chase camera at the lip like a fall, as it once did (main.c) */
 extern int racer_jump_hold;
+/* sw cam_calm <0|1>: 0 = an arena's chase camera turns and rolls with a spinning or tumbling kart and sits in walls and cover, as before (main.c) */
+extern int racer_cam_calm;
+/* sw edge_swell <0|1>: 0 = the HUD's hit, spin, shield, fall and boost edges snap on at full strength at each event, the hit edge saturated red, and a view's own kart and screen blink while it comes back, as before (ui_hud.inc, kartgfx.c) */
+extern int hud_edge_swell;
 
 #endif

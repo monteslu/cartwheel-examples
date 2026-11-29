@@ -107,6 +107,13 @@ cw_node fx_ambient_at(cw_node scene, int kind, t3_vec3 at, t3_vec3 extents, floa
 void fx_ambient_fade(cw_node n, float fade_dist);
 extern int fx_splash_once; /* sw splash_once <0|1>: 0 = a splash every time the sim tells of a kart in water (a gate's control) */
 extern int fx_cam_soft; /* sw cam_soft <0|1>: 0 = a boost flares, sparks and lights full size at a camera and a missile's light stays whole there (a gate's control) */
+/* sw blast_calm <0|1>: 0 = a blast's fireball, flash sphere and ring the saturated orange-red they were, born at full strength and as big and bright
+ * at a camera however many go off there in a second, as before (a gate's control) */
+extern int fx_blast_calm;
+/* how strongly a blast at `at` this tick is drawn, 0..1 (fx.c): small and dim at a camera, and a second or later blast within 18 m of
+ * one in under a second dimmer still. Asked by every module that draws the blast (fx.c, items_gfx.c), one answer a blast */
+float fx_blast_k(int tick, t3_vec3 at);
+float fx_cam_dist2(t3_vec3 p); /* squared metres from p to the nearest view's camera (fx.c; 0 with none) */
 extern int fx_trick_soft; /* sw trick_soft <0|1>: 0 = a trick's sparkles at a camera too (a gate's control) */
 extern int fx_amb_fade_on; /* sw amb_fade <0|1>: 0 keeps those emitters on at any distance (a gate's control) */
 

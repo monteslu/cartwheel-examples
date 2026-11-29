@@ -537,7 +537,12 @@ void kartgfx_frame(const sim *s, float alpha) {
     if (r->head) r->head->visible = close;
 
     /* a slow blink while it comes back (2 Hz: never a strobe) */
-    r->root->visible = !(k->respawn_ticks > 0 && ((k->respawn_ticks / 15) & 1));
+    /* (sw edge_swell) the kart a view follows does not blink: its HUD says BACK ON TRACK, and blinking in the middle of
+     * its own view, on top of the cut back to the spawn and a wreck's smoke, it was the fourth flash in a second there
+     * (the flash sweep: Sunspire Keep, 30 s) */
+    bool followed = false;
+    for (int e = 0; e < NEYE; e++) followed = followed || game_view_kart(e) == i;
+    r->root->visible = !(k->respawn_ticks > 0 && ((k->respawn_ticks / 15) & 1) && !(hud_edge_swell && followed));
     /* another kart at a view's lens shrinks away: 0 within 1.5 m of the camera, whole from 4 m. A kart flying past the
      * chase camera off a jump filled the bottom of the view with its white body and black tyres in turn, several flashes
      * in a second there (the flash sweep's orbit run, frame 2649). A view's own kart never does (its chase camera
@@ -550,7 +555,11 @@ void kartgfx_frame(const sim *s, float alpha) {
         float dx = k->p.x - EYE[e].x, dy = k->p.y - EYE[e].y, dz = k->p.z - EYE[e].z;
         o2 = fminf(o2, dx * dx + dy * dy + dz * dz);
       }
-      float u = clampf_((sqrtf(o2) - 1.5f) / 2.5f, 0, 1);
+      /* (sw cam_calm) in an arena a kart out of hand (spun, tumbling, in the air) shrinks away from further out, 0 within
+       * 2.5 m of a camera and whole from 7 m: one flung over beside the chase camera turned its dark tyres and pale
+       * underside to the view in turn, four flashes in a second there (the flash sweep: Twin Spires, 36 s) */
+      bool wild = racer_cam_calm && s->battle && (k->spin_ticks > 0 || !k->grounded);
+      float u = wild ? clampf_((sqrtf(o2) - 2.5f) / 4.5f, 0, 1) : clampf_((sqrtf(o2) - 1.5f) / 2.5f, 0, 1);
       lens = u * u * (3 - 2 * u);
       if (lens <= 0) r->root->visible = false;
     }

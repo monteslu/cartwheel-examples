@@ -53,6 +53,7 @@ enum {
   TEX_GROUND_SALT,    /* the salt crust's plates and cracks with no road paint or tyre tracks (an arena floor), tiles freely */
   TEX_GROUND_STREAK,  /* weathered rock in long streaks, grey-olive and brown, dark seams: bare asteroid or cliff ground */
   TEX_WALL_FACADE,    /* a building's weathered wall, from a photo (terrain/roads/facade): tinted by the vertex colours */
+  TEX_TRIM_HAZARD,    /* an arena trim's hazard stripes: ochre on dark slate, the hazard wall's stripes at a third of its contrast */
   TEX_KINDS
 };
 

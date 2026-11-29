@@ -21,6 +21,7 @@ typedef struct fxrec {
   t3_vec3 at;
   t3_quat q;
   float size;
+  float k;        /* how strongly it is drawn (fx_blast_k: dim at a camera) */
 } fxrec;
 
 static struct {
@@ -488,7 +489,7 @@ void items_tick(const sim *s) {
     if (!kind) continue;
     for (int i = 0; i < NFX; i++) {
       if (I.fx[i].kind) continue;
-      I.fx[i] = (fxrec){ kind, 0, life, ev->at, q, size };
+      I.fx[i] = (fxrec){ kind, 0, life, ev->at, q, size, fx_blast_k(s->tick, ev->at) };
       break;
     }
   }
@@ -761,28 +762,38 @@ void items_frame(const sim *s, float alpha) {
     t3_object_set_position(o, f->at.x, f->at.y, f->at.z);
     t3_object_set_quaternion(o, f->q);
     if (f->kind == 1) {
+      I.fx_mat[i][0]->color = lin(1.0f, 0.55f, 0.15f);
       I.fx_mat[i][1]->color = lin(0.4f, 0.9f, 1.0f);
       I.fx_ball[i]->visible = u < 0.25f;
       float bs = 1.5f + 6.0f * u;
       t3_object_set_scale(I.fx_ball[i], bs, bs * 0.5f, bs);
-      I.fx_mat[i][0]->opacity = 0.6f * (1 - u * 4);
+      /* (sw blast_calm) a shockwave by a camera is dimmer, as a blast is there */
+      float sk = fx_blast_calm ? f->k : 1.0f;
+      I.fx_mat[i][0]->opacity = 0.6f * (1 - u * 4) * sk;
       float r1 = 2.0f + 46.0f * (1.0f - (1.0f - u) * (1.0f - u));
       t3_object_set_scale(I.fx_ring[i], r1, r1, r1);
-      I.fx_mat[i][1]->opacity = 0.9f * (1 - u);
+      I.fx_mat[i][1]->opacity = 0.9f * (1 - u) * sk;
       I.fx_ring2[i]->visible = u > 0.08f;
       float r2 = 2.0f + 40.0f * (1.0f - (1.0f - (u - 0.08f) / 0.92f) * (1.0f - (u - 0.08f) / 0.92f));
       t3_object_set_scale(I.fx_ring2[i], r2, r2, r2);
-      I.fx_mat[i][2]->opacity = 0.7f * (1 - u);
+      I.fx_mat[i][2]->opacity = 0.7f * (1 - u) * sk;
     } else {
       float big = f->kind == 4 ? 2.1f : f->kind == 2 ? 1.0f : 0.5f;
+      /* (sw blast_calm) by a camera the sphere and ring come out smaller and dimmer (fx_blast_k; the sphere, which fills the
+       * view there, by its square), swell in over the first
+       * twentieth of their life instead of starting whole, and burn amber short of saturated red: whole, born at full
+       * strength and orange-red, a bomb's 8 m sphere by the camera was a flash over most of the view, a red one */
+      float kk = fx_blast_calm ? f->k : 1.0f, in = fx_blast_calm ? cw_clampf(u / 0.05f, 0, 1) : 1.0f;
+      if (fx_blast_calm) big *= 0.5f + 0.5f * kk;
       I.fx_ball[i]->visible = true;
       float bs = (0.5f + 3.2f * (1.0f - (1.0f - u) * (1.0f - u))) * big;
       t3_object_set_scale(I.fx_ball[i], bs, bs, bs);
-      I.fx_mat[i][0]->opacity = 0.85f * (1 - u) * (1 - u);
+      I.fx_mat[i][0]->color = fx_blast_calm ? lin(1.0f, 0.68f, 0.34f) : lin(1.0f, 0.55f, 0.15f);
+      I.fx_mat[i][0]->opacity = 0.85f * (1 - u) * (1 - u) * kk * kk * in;
       float rs = (1.0f + 7.0f * u) * big;
       t3_object_set_scale(I.fx_ring[i], rs, rs, rs);
-      I.fx_mat[i][1]->color = lin(1.0f, 0.7f, 0.3f);
-      I.fx_mat[i][1]->opacity = 0.9f * (1 - u);
+      I.fx_mat[i][1]->color = fx_blast_calm ? lin(1.0f, 0.72f, 0.4f) : lin(1.0f, 0.7f, 0.3f);
+      I.fx_mat[i][1]->opacity = 0.9f * (1 - u) * kk * in;
       I.fx_ring2[i]->visible = false;
     }
   }

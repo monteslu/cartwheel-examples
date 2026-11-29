@@ -25,6 +25,8 @@ typedef struct hudv {
   bool last_lap_best;
   popup pop[NPOP];
   int hit_t, spin_t, shield_t, fall_t, boost_t;
+  float edge[5];     /* the edges' strength 0..1 (sw edge_swell): hit, spin, shield, fall, boost */
+  int edge_hold[5];  /* ticks each is held up for: an event while it shows holds it longer, it never starts over */
   int wrong_t;
   int item_t, last_item;
   int drift_flash_t, drift_flash_lvl, drift_show;
@@ -33,6 +35,24 @@ typedef struct hudv {
   float boost_glow;
 } hudv;
 static hudv HV[MAXV];
+
+/* The screen edges that tell of a hit, a spin, a shield, a fall and a boost swell in over 8 ticks, hold while the events
+ * keep coming and fade over most of a second (sw edge_swell). An event while an edge shows holds it longer; it never
+ * starts the edge over. Snapped on at full strength at every event, a battle's hits and spins one after another were
+ * flashes round the edge of the view, and the hit edge's saturated red counted as red flashes (the flash sweep: Sunspire
+ * Keep 30 s, Breakout 10 s, Deepwell 33 s). The hit edge is a warm coral held short of saturated red (in linear light its
+ * red under 80 percent of the three) */
+enum { E_HIT, E_SPIN, E_SHIELD, E_FALL, E_BOOST, E_N };
+int hud_edge_swell = 1;
+static const int EDGE_HOLD[E_N] = { 14, 18, 8, 14, 8 };     /* ticks at full strength after the last event */
+static const float EDGE_FADE[E_N] = { 48, 54, 32, 44, 32 }; /* ticks to fade from full */
+static void edge_kick(hudv *h, int e) { if (h->edge_hold[e] < EDGE_HOLD[e]) h->edge_hold[e] = EDGE_HOLD[e]; }
+static void edge_tick(hudv *h) {
+  for (int e = 0; e < E_N; e++) {
+    if (h->edge_hold[e] > 0) h->edge_hold[e]--, h->edge[e] = fminf(1, h->edge[e] + 1.0f / 8);
+    else h->edge[e] = fmaxf(0, h->edge[e] - 1.0f / EDGE_FADE[e]);
+  }
+}
 static int hud_seen_tick = -1;
 
 static void hud_reset(void) {
@@ -94,7 +114,7 @@ static void hud_event(int v, const struct sim_event *e, const sim *S) {
     break;
   case EV_BOOST:
     if (e->a != me) break;
-    h->boost_t = 1;
+    h->boost_t = 1, edge_kick(h, E_BOOST);
     if (e->b == 0 || e->b == 1) pop_add(h, PU_BOOST);
     else if (e->b == 2) pop_add(h, PU_DRIFT);
     else if (e->b == 3) pop_add(h, PU_START);
@@ -107,13 +127,13 @@ static void hud_event(int v, const struct sim_event *e, const sim *S) {
     if (e->a == me) h->drift_flash_t = 1, h->drift_flash_lvl = e->b;
     break;
   case EV_HIT:
-    if (e->a == me) h->hit_t = 1, S->battle && S->amode == AM_BALLOON ? (void)0 : pop_add(h, PU_HIT); /* a battle says POPPED instead */
+    if (e->a == me) h->hit_t = 1, edge_kick(h, E_HIT), S->battle && S->amode == AM_BALLOON ? (void)0 : pop_add(h, PU_HIT); /* a battle says POPPED instead */
     break;
   case EV_SPIN:
-    if (e->a == me) h->spin_t = 1, S->battle && S->amode == AM_BALLOON ? (void)0 : pop_add(h, PU_SPIN);
+    if (e->a == me) h->spin_t = 1, edge_kick(h, E_SPIN), S->battle && S->amode == AM_BALLOON ? (void)0 : pop_add(h, PU_SPIN);
     break;
   case EV_SHIELD:
-    if (e->a == me) h->shield_t = 1, pop_add(h, PU_BLOCK);
+    if (e->a == me) h->shield_t = 1, edge_kick(h, E_SHIELD), pop_add(h, PU_BLOCK);
     break;
   case EV_WARN:
     if (e->a == me) pop_add(h, PU_WARN);
@@ -122,7 +142,7 @@ static void hud_event(int v, const struct sim_event *e, const sim *S) {
     if (e->a == me) pop_add(h, PU_CLOSE);
     break;
   case EV_FALL:
-    if (e->a == me) h->fall_t = 1;
+    if (e->a == me) h->fall_t = 1, edge_kick(h, E_FALL);
     break;
   case EV_RESPAWN:
     if (e->a == me) pop_add(h, PU_BACK);
@@ -146,7 +166,7 @@ static void hud_tick(void) {
     for (int v = 0; v < nv; v++) {
       hudv *h = &HV[v];
       h->lap_t = 14, h->lap_n = S->laps, h->lap_final = true, h->last_lap = 61.37f, h->last_lap_t = 1, h->last_lap_best = true;
-      pop_add(h, PU_TRICK), pop_add(h, PU_DRIFT), h->hit_t = 6, h->wrong_t = 90, h->item_t = 1, h->drift_show = 20;
+      pop_add(h, PU_TRICK), pop_add(h, PU_DRIFT), h->hit_t = 6, edge_kick(h, E_HIT), h->wrong_t = 90, h->item_t = 1, h->drift_show = 20;
     }
   /* read each sim tick's events once */
   if (S->tick != hud_seen_tick) {
@@ -166,6 +186,7 @@ static void hud_tick(void) {
     if (h->place_t > 0 && ++h->place_t > 90) h->place_t = 0;
     if (h->lap_t > 0 && ++h->lap_t > 150) h->lap_t = 0;
     if (h->last_lap_t > 0 && ++h->last_lap_t > 420) h->last_lap_t = 0;
+    edge_tick(h);
     if (h->hit_t > 0 && ++h->hit_t > 40) h->hit_t = 0;
     if (h->spin_t > 0 && ++h->spin_t > 50) h->spin_t = 0;
     if (h->shield_t > 0 && ++h->shield_t > 24) h->shield_t = 0;
@@ -896,12 +917,23 @@ static void hud_view(int v, float W, float H, int nviews) {
   cw_r2d_push_clip(cw_rect_make(g.x, g.y, g.w, g.h));
   hud_speedlines(&g);
   float edge_depth = 0.12f;
-  if (h->hit_t > 0) hud_edges(&g, RED, 0.55f * (1 - (float)h->hit_t / 40.0f), edge_depth);
-  if (h->spin_t > 0) hud_edges(&g, PINK, 0.35f * (1 - (float)h->spin_t / 50.0f), edge_depth);
-  if (h->shield_t > 0) hud_edges(&g, SKY, 0.6f * (1 - (float)h->shield_t / 24.0f), edge_depth);
-  if (h->fall_t > 0) hud_edges(&g, CREAM, 0.55f * (1 - (float)h->fall_t / 40.0f), 0.2f);
-  if (h->boost_t > 0) hud_edges(&g, TEAL, 0.3f * (1 - (float)h->boost_t / 20.0f), 0.1f);
-  if (g.k->respawn_ticks > 0 && (g.k->respawn_ticks / 15) & 1) cw_r2d_rect( /* 2 Hz while the kart comes back, never a strobe */cw_rect_make(g.x, g.y, g.w, g.h), rgba(1, 1, 1, 0.06f));
+  if (hud_edge_swell) {
+    /* eased in and out (a smoothstep of the envelope) */
+#define EDGE_A(e) (h->edge[e] * h->edge[e] * (3 - 2 * h->edge[e]))
+    hud_edges(&g, rgba(0.88f, 0.42f, 0.34f, 1), 0.5f * EDGE_A(E_HIT), edge_depth);
+    hud_edges(&g, PINK, 0.3f * EDGE_A(E_SPIN), edge_depth);
+    hud_edges(&g, SKY, 0.5f * EDGE_A(E_SHIELD), edge_depth);
+    hud_edges(&g, CREAM, 0.45f * EDGE_A(E_FALL), 0.2f);
+    hud_edges(&g, TEAL, 0.26f * EDGE_A(E_BOOST), 0.1f);
+#undef EDGE_A
+  } else {
+    if (h->hit_t > 0) hud_edges(&g, RED, 0.55f * (1 - (float)h->hit_t / 40.0f), edge_depth);
+    if (h->spin_t > 0) hud_edges(&g, PINK, 0.35f * (1 - (float)h->spin_t / 50.0f), edge_depth);
+    if (h->shield_t > 0) hud_edges(&g, SKY, 0.6f * (1 - (float)h->shield_t / 24.0f), edge_depth);
+    if (h->fall_t > 0) hud_edges(&g, CREAM, 0.55f * (1 - (float)h->fall_t / 40.0f), 0.2f);
+    if (h->boost_t > 0) hud_edges(&g, TEAL, 0.3f * (1 - (float)h->boost_t / 20.0f), 0.1f);
+  }
+  if (g.k->respawn_ticks > 0 && !hud_edge_swell && (g.k->respawn_ticks / 15) & 1) cw_r2d_rect( /* 2 Hz while the kart comes back, never a strobe */cw_rect_make(g.x, g.y, g.w, g.h), rgba(1, 1, 1, 0.06f));
   if (S->battle) {
     hud_battle_view(&g, nviews);
     cw_r2d_pop_clip();

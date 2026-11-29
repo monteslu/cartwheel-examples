@@ -552,6 +552,9 @@ static void terr_gfx(cw_node root, const arena_def *ad, uint32_t seed) {
 }
 
 int arena_pads = 1; /* sw arena_pads (game.h) */
+int arena_trim_soft = 1; /* sw trim_soft (game.h) */
+int arena_wall_tile = 1; /* sw wall_tile (game.h) */
+int arena_glow_disc = 1; /* sw glow_disc (game.h) */
 
 /* the shapes of one look (and one gate: 0 the ones that never go) as one batch under parent */
 static void draw_look(cw_node parent, const arena_rt *rt, int look, int gate, uint32_t seed) {
@@ -560,7 +563,12 @@ static void draw_look(cw_node parent, const arena_rt *rt, int look, int gate, ui
   /* an ice floor's texture three times as large (sw road_tile): the ice is a road's texture, and its frost edges and
    * polished lines crossed a kart every few metres, a regular flicker at the bottom of the view at 5 Hz (the flash
    * sweep's Frost Lake round, 18 s) */
-  if (L->tex_m > 0) pmc_texture_metres(c, L->tex_m * (L->tex == TEX_ROAD_ICE && road_tile ? 3.0f : 1.0f));
+  /* an arena's concrete walls, cover and trims take their texture three times as large (at most 18 m a repeat; sw
+   * wall_tile): its rain streaks and scuffs came round every 5 m, and a kart running along Breakwater's seawall at 29 m/s
+   * had dark smears cross the side of its view six times a second (the flash sweep: Breakwater, 37.5 s) */
+  float tm = L->tex_m * (L->tex == TEX_ROAD_ICE && road_tile ? 3.0f : 1.0f);
+  if (L->tex == TEX_WALL_CONCRETE && arena_wall_tile && look != AL_FLOOR && look != AL_DECK && look != AL_RAMP) tm = fminf(tm * 3.0f, fmaxf(tm, 18.0f));
+  if (L->tex_m > 0) pmc_texture_metres(c, tm);
   int count = 0;
   for (int i = 0; i < rt->n; i++) {
     const arena_prim *p = &rt->prim[i];
@@ -586,7 +594,11 @@ static void draw_look(cw_node parent, const arena_rt *rt, int look, int gate, ui
     pm_layer(b, look == AL_GLOW ? PL_GLOW : L->metal > 0.5f ? PL_METAL : PL_MAIN);
     arena_prim q = *p;
     if (look == AL_GLOW) {
-      pcol g = glow(q.col ? hex(q.col) : rgb(L->tint[0], L->tint[1], L->tint[2]), L->glow > 0 ? L->glow : 3.0f);
+      /* a glowing ring on the deck round an objective's foot (a lit post 4 m or more across and a hand high) glows at a
+       * tenth (sw glow_disc): at full glow it burned near white beside the dark housing it rings, and a chase camera
+       * swinging round a pump on Deepwell swept the pair across the bottom of the view (the flash sweep: Deepwell, 33 s) */
+      float gk = arena_glow_disc && q.kind == AP_POST && q.w >= 4.0f && q.h <= 0.3f ? 0.1f : 1.0f;
+      pcol g = glow(q.col ? hex(q.col) : rgb(L->tint[0], L->tint[1], L->tint[2]), (L->glow > 0 ? L->glow : 3.0f) * gk);
       pm_push(b);
       pm_move(b, q.x, q.y, q.z);
       pm_roty(b, q.yaw * (CW_PI / 180.0f));
@@ -597,7 +609,10 @@ static void draw_look(cw_node parent, const arena_rt *rt, int look, int gate, ui
     count++;
   }
   static const char *const NAME[AL_KINDS] = { "ArenaFloor", "ArenaWall", "ArenaCover", "ArenaDeck", "ArenaRamp", "ArenaTrim", "ArenaFeature", "ArenaGlow", "ArenaPaint" };
-  if (count) pmc_finish(c, parent, NAME[look], look != AL_FLOOR && look != AL_PAINT, L->tex);
+  /* an arena's hazard trims are ochre on dark slate (sw trim_soft): yellow on near-black, a kart wedged on Spindle's hull
+   * trims had their stripes swing through its view, a flash a stripe (the flash sweep: Spindle, 20.6 s) */
+  int tex = look == AL_TRIM && L->tex == TEX_WALL_HAZARD && arena_trim_soft ? TEX_TRIM_HAZARD : L->tex;
+  if (count) pmc_finish(c, parent, NAME[look], look != AL_FLOOR && look != AL_PAINT, tex);
   else pmc_finish(c, parent, NAME[look], false, -1);
 }
 

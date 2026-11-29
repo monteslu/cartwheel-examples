@@ -77,6 +77,9 @@ typedef struct rig {
   t3_vec3 fall_eye;  /* where the eye stopped when the fall began */
   float lift;        /* metres the eye was lifted this tick to stay over the road under it */
   t3_vec3 anc, anc_v; /* the chase's anchor on the kart, its velocity eased (see rig_tick) */
+  float occ;          /* an arena: the share of the eye's distance left clear of walls and cover (1: none in the way) */
+  float occ_up;       /* an arena: metres the eye is raised to see over a low wall or trim in the way */
+  int wild_t;         /* an arena: ticks the view still turns capped after the kart was out of hand */
 } rig;
 
 static struct {
@@ -550,6 +553,17 @@ static void spring3(t3_vec3 *x, t3_vec3 *v, t3_vec3 target, float w) {
 /* sw jump_hold <0|1>: 1 = a jump's flight holds the chase camera at the lip like a fall, as it once did (the control
  * of tests/racer-jump-camera.mjs) */
 int racer_jump_hold;
+int racer_cam_calm = 1;
+
+/* a toward b by at most max radians (both unit) */
+static t3_vec3 turn_toward(t3_vec3 a, t3_vec3 b, float max) {
+  float c = cw_clampf(v3dot(a, b), -1, 1), ang = acosf(c);
+  if (ang <= max || ang < 1e-5f) return b;
+  t3_vec3 o = v3sub(b, v3mul(a, c));
+  if (v3len(o) < 1e-5f) o = fabsf(a.y) < 0.9f ? v3norm(v3cross(a, (t3_vec3){ 0, 1, 0 })) : (t3_vec3){ 1, 0, 0 };
+  else o = v3norm(o);
+  return v3norm(v3add(v3mul(a, cw_cos(max)), v3mul(o, cw_sin(max))));
+}
 
 /* sample i (or one beside it) is in a jump's flight: the samples there follow the arc its landing is built for */
 static bool in_jump(const track *t, int i) {
@@ -663,9 +677,35 @@ static void rig_tick(int v) {
     bool loopy = false;
     if (k->loc.i >= 0 && k->loc.br < 0)
       for (int j = -4; j <= 24 && !loopy; j += 4) loopy = (s->track->s[(k->loc.i + j + s->track->n) % s->track->n].flags & (TF_LOOP | TF_WALLTURN)) != 0;
+    /* an arena (sw cam_calm): the view stays level and turns no faster than a driver would look round. A kart spun by a
+     * hit, tumbling down a slope or flung through the air is the kart's, never the picture's: the camera keeps the world's
+     * up (a little of the deck's on a ramp), looks along the way the kart is going (or holds its look when it is all but
+     * stopped), and its turn and roll are capped. Turned with a spinning or tumbling kart it swept the scenery through the
+     * view several times a second (the flash sweep: a kart tumbling down Floodgate's spillway rolled the view under a
+     * dark bridge, 15.6 s; one wedged on Spindle's hazard trims rolled and swung across them, 20.6 s) */
+    bool calm = s->battle && racer_cam_calm && !loopy;
+    bool wild = calm && (k->spin_ticks > 0 || !k->grounded || v3dot(up, (t3_vec3){ 0, 1, 0 }) < 0.7f);
+    if (calm) {
+      t3_vec3 wup = { 0, 1, 0 };
+      tsup = wild ? wup : v3norm(v3add(v3mul(wup, 0.8f), v3mul(tsup, 0.2f)));
+      if (wild) {
+        t3_vec3 vh = { k->v.x, 0, k->v.z };
+        want_f = v3len(vh) > 5.0f ? v3norm(vh) : r->fwd;
+      }
+    }
     float ku = loopy ? 0.22f : 0.07f, kf = loopy ? 0.25f : 0.09f;
-    r->up = v3norm(v3add(v3mul(r->up, 1 - ku), v3mul(tsup, ku)));
-    r->fwd = v3norm(v3add(v3mul(r->fwd, 1 - kf), v3mul(want_f, kf)));
+    t3_vec3 nup = v3norm(v3add(v3mul(r->up, 1 - ku), v3mul(tsup, ku)));
+    t3_vec3 nfwd = v3norm(v3add(v3mul(r->fwd, 1 - kf), v3mul(want_f, kf)));
+    /* at most 0.6 rad/s of roll; 1.2 rad/s of turn while the kart is out of hand and 2.4 for a second after, while the
+     * view comes round behind it again (a free swing back after a spin whipped the scenery across the view). Driving, the
+     * view turns with the kart as on a road: capped there it fell behind every corner and showed the kart side on */
+    if (wild) r->wild_t = 60;
+    else if (r->wild_t > 0) r->wild_t--;
+    if (calm && r->live) {
+      nup = turn_toward(r->up, nup, 0.01f);
+      if (wild || r->wild_t > 0) nfwd = turn_toward(r->fwd, nfwd, wild ? 0.02f : 0.04f);
+    }
+    r->up = nup, r->fwd = nfwd;
     t3_vec3 fh = v3norm(v3sub(r->fwd, v3mul(r->up, v3dot(r->fwd, r->up))));
     float split = G.nviews > 1 ? 0.88f : 1.0f;
     if (!r->live) r->spd_s = spd;
@@ -696,6 +736,26 @@ static void rig_tick(int v) {
     r->anc = v3add(r->anc, v3mul(r->anc_v, 1.0f / 60));
     r->anc = v3add(r->anc, v3mul(v3sub(k->p, r->anc), 0.2f));
     r->eye = v3add(r->anc, r->erel), r->look = v3add(r->anc, r->lrel);
+    /* an arena (sw cam_calm): the eye never sits in a wall, a trim or cover. Kept behind a kart that hugs or is wedged on
+     * one it was in it, an arm's length from its stripes or under its shadow, and every jolt of the kart swept them across
+     * the view (Spindle's hazard trims, 20.6 s). Over a low wall or trim it rises (up to 3 m) and looks down over it; where
+     * that is not clear either it comes in before whatever is in the way, never nearer than 2.5 m, at once, and eases back
+     * out over a second */
+    if (calm && !r->falling) {
+      t3_vec3 piv = v3add(r->anc, v3mul(r->up, 1.0f)), d = v3sub(r->eye, piv);
+      float len = v3len(d), fr = 1, want = 1, want_up = 0;
+      t3_vec3 wup = { 0, 1, 0 };
+      if (len > 0.5f && sim_ray(s, piv, v3mul(d, 1.0f + 0.6f / len), &fr, NULL)) {
+        t3_vec3 hi = v3add(d, v3mul(wup, 3.0f));
+        float hl = v3len(hi), fr2 = 1;
+        if (!sim_ray(s, piv, v3mul(hi, 1.0f + 0.6f / hl), &fr2, NULL)) want_up = 3.0f;
+        else want = cw_clampf(fr * (1.0f + 0.6f / len) - 0.6f / len, fminf(1, 2.5f / len), 1);
+      }
+      if (!r->live || r->snap || r->occ <= 0) r->occ = want, r->occ_up = want_up;
+      r->occ = want < r->occ ? want : r->occ + (want - r->occ) * 0.03f;
+      r->occ_up += (want_up - r->occ_up) * (want_up > r->occ_up ? 0.25f : 0.03f);
+      r->eye = v3add(v3add(piv, v3mul(d, r->occ)), v3mul(wup, r->occ_up));
+    } else r->occ = 1, r->occ_up = 0;
     if (r->falling) { /* held where the fall began, looking at the kart as it drops away */
       r->eye = r->fall_eye, r->erel = v3sub(r->eye, k->p);
       r->look = v3add(k->p, v3mul(r->up, 0.9f));

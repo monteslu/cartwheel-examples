@@ -46,6 +46,20 @@ static const char *const R_FLAME[] = { "amount", "36", "lifetime", "0.34", "life
 int fx_splash_once = 1;
 int fx_cam_soft = 1;
 int fx_trick_soft = 1;
+int fx_blast_calm = 1;
+/* the fireball's colours (sw blast_calm): amber and smoke held short of saturated red (in linear light red under 80 percent
+ * of the three), as the shield, sparks and lights are. The old orange-red counted as saturated red over a block of the
+ * view at every blast by a camera, red flashes in a pile-up (the flash sweep: Sunspire Keep, 30 s). It fades through a
+ * dim smoke. Drawn at brightness kd (the blast's fx_blast_k): an additive fireball by a camera is dimmer, not only smaller,
+ * since its 80 sparks of fire still filled the middle of the view there as one pale cloud */
+int game_view_kart(int v); /* main.c */
+static void boom_ramp(cw_node n, float kd) {
+  char b[200];
+  snprintf(b, sizeof b, "\"0 %.3f %.3f %.3f 0, 0.06 %.3f %.3f %.3f 0.9, 0.25 %.3f %.3f %.3f 0.85, 0.6 %.3f %.3f %.3f 0.6, 1 0.06 0.055 0.05 0\"",
+           kd, 0.7f * kd, 0.36f * kd, kd, 0.66f * kd, 0.32f * kd, 0.85f * kd, 0.48f * kd, 0.22f * kd, 0.3f * kd, 0.2f * kd, 0.14f * kd);
+  fx_set_str(n, "color_ramp", b);
+}
+static const char BOOM_RAMP_OLD[] = "\"0 1 0.62 0.25 1, 0.25 1 0.36 0.07 1, 0.6 0.45 0.1 0.03 0.8, 1 0.08 0.05 0.05 0\"";
 static const char *const R_SPRAY[] = { "amount", "70", "lifetime", "0.7", "lifetime_random", "0.4", "emission_shape", "BOX",
   "emission_extents", "vec3(0.9, 0.05, 0.2)", "direction", "vec3(0, 1, -0.3)", "spread", "50", "speed_min", "3", "speed_max", "9",
   "gravity", "vec3(0, -16, 0)", "draw_mode", "STRETCHED", "stretch", "0.03", "size", "0.04", "size_random", "0.5",
@@ -197,6 +211,7 @@ typedef struct kfx {
   t3_vec3 skid_last[2];
   bool skid_on[2];
   float dist2;         /* to the nearest camera */
+  float puff_a;        /* the share of the puff's density last set (sw blast_calm: thinner by a camera) */
   int boost_tick;      /* the tick of the last boost that flared (a burst of boosts flares once) */
   int wet_tick;        /* the tick the sim last told of this kart in water (one splash going in) */
 } kfx;
@@ -299,17 +314,29 @@ static void spark_burst(t3_vec3 at, t3_vec3 up, t3_vec3 fwd, float r, float g, f
   fx_set_str(n, "color_ramp", s);
   burst(n, at, up, fwd);
 }
+static float dist2_to_cams(t3_vec3 p);
+/* (sw blast_calm) a burst of light within 12 m of a camera comes out dimmer the nearer it is, a quarter at 3 m: a pale
+ * sparkle or flare by the chase camera was a white disc over a block of the view (the flash sweep: Floodgate, 26.7 s) */
+static float near_dim(t3_vec3 at) {
+  return fx_blast_calm ? 0.25f + 0.75f * CW_CLAMP((sqrtf(dist2_to_cams(at)) - 3.0f) / 9.0f, 0, 1) : 1.0f;
+}
 static void sparkle_burst(t3_vec3 at, t3_vec3 up, float r, float g, float b) {
   cw_node n = NEXT(sparkle, sparkle_i);
+  float nd = near_dim(at);
+  r *= nd, g *= nd, b *= nd;
   set_ramp(n, 1, 1, 1, r, g, b);
   char s[160];
   /* the sparks swell in over the first eighth of their life (born white at full strength, a burst near the camera was a
    * white flash in a frame) */
-  snprintf(s, sizeof s, "\"0 %.2f %.2f %.2f 0, 0.12 1 1 1 1, 0.35 %.2f %.2f %.2f 1, 1 %.2f %.2f %.2f 0\"", r, g, b, r, g, b, r * 0.6f, g * 0.6f, b * 0.6f);
+  snprintf(s, sizeof s, "\"0 %.2f %.2f %.2f 0, 0.12 %.2f %.2f %.2f 1, 0.35 %.2f %.2f %.2f 1, 1 %.2f %.2f %.2f 0\"", r, g, b, nd, nd, nd, r, g, b, r * 0.6f, g * 0.6f, b * 0.6f);
   fx_set_str(n, "color_ramp", s);
   burst(n, at, up, v3(0, 0, 1));
 }
 static void cloud_burst(t3_vec3 at, t3_vec3 up, float r, float g, float b, float a, float size) {
+  /* (sw blast_calm) a cloud bursting within 14 m of a camera is thinner the nearer it is, a fifth of its density at 4 m: by
+   * the chase camera the dust of a run of blasts, or of a kart tumbling and landing again and again beside it, rolled over
+   * the view as pale blots one after another (the flash sweep: Breakout, 10.5 s; Twin Spires, 36 s) */
+  if (fx_blast_calm) a *= 0.2f + 0.8f * CW_CLAMP((sqrtf(dist2_to_cams(at)) - 4.0f) / 10.0f, 0, 1);
   cw_node n = NEXT(cloud, cloud_i);
   set_puff_ramp(n, r, g, b, a);
   cw_node_set(n, "size", cw_val_float(size));
@@ -325,9 +352,9 @@ static void chips_burst(t3_vec3 at, t3_vec3 up, float r, float g, float b) {
   fx_set_str(n, "color_ramp", s);
   burst(n, at, up, v3(0, 0, 1));
 }
-static float dist2_to_cams(t3_vec3 p);
 static void flare_at(t3_vec3 at, float size, float r, float g, float b) {
   cw_node n = NEXT(flare, flare_i);
+  size *= near_dim(at);
   char s[120];
   snprintf(s, sizeof s, "\"0 1 1 0.9 1, 0.3 %.2f %.2f %.2f 1, 1 %.2f %.2f %.2f 0\"", r, g, b, r * 0.5f, g * 0.3f, b * 0.2f);
   fx_set_str(n, "color_ramp", s);
@@ -586,7 +613,7 @@ static void on_event(const sim *s, const struct sim_event *e) {
     int hk = (int)e->k;
     /* a blast at a player's camera (on the kart it follows, 5 m off) comes out small, thin and dim: full size there its
      * flare, cloud and light whited out the whole view for half a second. Full size from 17 m out */
-    float nk = 0.35f + 0.65f * CW_CLAMP((sqrtf(dist2_to_cams(e->at)) - 5.0f) / 12.0f, 0, 1);
+    float nk = fx_blast_k(s->tick, e->at);
     if (hk == HZ_BOMB && ka) {
       /* a kart caught in a bomb's blast: the blast (a = -1) has the fire (the pad rumbles in rumble.c) */
       break;
@@ -596,11 +623,14 @@ static void on_event(const sim *s, const struct sim_event *e) {
       {
       cw_node bn = NEXT(boom, boom_i);
       cw_node_set(bn, "size", cw_val_float(1.4f * nk));
+      if (fx_blast_calm) boom_ramp(bn, nk);
+      else fx_set_str(bn, "color_ramp", BOOM_RAMP_OLD);
       burst(bn, v3add(e->at, v3mul(u, 0.8f)), u, v3(0, 0, 1));
     }
-      flare_at(e->at, 4.0f * nk, 1, 0.7f, 0.3f);
+      if (!fx_blast_calm || nk > 0.5f) flare_at(e->at, 4.0f * nk, 1, 0.7f, 0.3f);
       cloud_burst(v3add(e->at, v3mul(u, 0.5f)), u, 0.13f, 0.12f, 0.11f, 0.85f * nk, 4.0f * nk);
-      ring_at(e->at, u, v3(0, 0, 1), 1, 0.65f, 0.25f, 14);
+      if (fx_blast_calm) ring_at(e->at, u, v3(0, 0, 1), nk, 0.68f * nk, 0.36f * nk, 14);
+      else ring_at(e->at, u, v3(0, 0, 1), 1, 0.65f, 0.25f, 14);
       spark_burst(e->at, u, v3(0, 0, 1), 1, 0.7f, 0.2f);
       chips_burst(e->at, u, 0.12f, 0.1f, 0.1f);
       light_flash(e->at, 220 * nk * nk, 34, 0.12f, 1, 0.6f, 0.2f);
@@ -608,7 +638,8 @@ static void on_event(const sim *s, const struct sim_event *e) {
     }
     if (hk == HZ_SHOCK) {
       if (!ka) break;
-      ring_at(e->at, up, fwd, 0.45f, 0.65f, 1, 13);
+      if (fx_blast_calm) ring_at(e->at, up, fwd, 0.45f * nk, 0.65f * nk, nk, 13);
+      else ring_at(e->at, up, fwd, 0.45f, 0.65f, 1, 13);
       sparkle_burst(e->at, up, 0.6f, 0.8f, 1);
       light_flash(e->at, 60, 22, 0.15f, 0.5f, 0.7f, 1);
       break;
@@ -618,11 +649,14 @@ static void on_event(const sim *s, const struct sim_event *e) {
     {
       cw_node bn = NEXT(boom, boom_i);
       cw_node_set(bn, "size", cw_val_float(1.4f * nk));
+      if (fx_blast_calm) boom_ramp(bn, nk);
+      else fx_set_str(bn, "color_ramp", BOOM_RAMP_OLD);
       burst(bn, v3add(e->at, v3mul(u, 0.8f)), u, v3(0, 0, 1));
     }
-    flare_at(e->at, (hk == HZ_MINE ? 2.2f : 1.8f) * nk, 1, 0.8f, 0.4f);
+    if (!fx_blast_calm || nk > 0.5f) flare_at(e->at, (hk == HZ_MINE ? 2.2f : 1.8f) * nk, 1, 0.8f, 0.4f);
     cloud_burst(v3add(e->at, v3mul(u, ka ? 1.2f : 0.4f)), u, 0.12f, 0.11f, 0.1f, 0.75f * nk, 2.0f * nk);
-    ring_at(e->at, u, v3(0, 0, 1), 1, 0.6f, 0.25f, 7);
+    if (fx_blast_calm) ring_at(e->at, u, v3(0, 0, 1), nk, 0.66f * nk, 0.36f * nk, 7);
+    else ring_at(e->at, u, v3(0, 0, 1), 1, 0.6f, 0.25f, 7);
     spark_burst(e->at, u, v3(0, 0, 1), 1, 0.7f, 0.2f);
     chips_burst(e->at, u, 0.12f, 0.1f, 0.1f);
     light_flash(e->at, 140 * nk * nk, 26, 0.1f, 1, 0.6f, 0.2f);
@@ -646,6 +680,13 @@ static void on_event(const sim *s, const struct sim_event *e) {
     break;
   case EV_RESPAWN:
     if (!ka) break;
+    /* (sw blast_calm) no sparkles for a kart coming back in its own view or within 12 m of a camera (its HUD says BACK ON TRACK):
+     * a white burst in the middle of the view just after the cut back to the spawn (the flash sweep: Sunspire Keep, 30 s) */
+    if (fx_blast_calm) {
+      bool own = false;
+      for (int v = 0; v < FX.nviews && v < MAXV; v++) own = own || game_view_kart(v) == a;
+      if (own || dist2_to_cams(s->k[a].p) < 12.0f * 12.0f) break;
+    }
     sparkle_burst(s->k[a].p, up, 0.8f, 1, 0.8f);
     sparkle_burst(v3add(s->k[a].p, v3mul(up, 0.6f)), up, 1, 1, 1);
     light_flash(s->k[a].p, 14, 8, 0.2f, 0.8f, 1, 0.8f);
@@ -761,6 +802,34 @@ static float dist2_to_cams(t3_vec3 p) {
   return FX.ncams ? best : 0;
 }
 
+/* Blasts at a camera. Each one is drawn small and dim near a camera (full size from 17 m), and since a pile-up sets off
+ * blast after blast by the kart a chase camera follows, a second or later blast within 18 m of a camera in under a second
+ * is drawn at two fifths of that again: its smoke, debris and the pad's rumble carry it, its fire and light a glimmer. Every
+ * blast by the camera was a flash over the middle of the view, four to six in a second in a scramble (the flash sweep:
+ * Sunspire Keep 30 s, Breakout 10 s and 38 s, Deepwell 33 s and 54 s). One answer a blast, whichever module asks first:
+ * the fire and smoke (here) and the flash sphere and ring (items_gfx.c) agree. sw blast_calm 0: the old near dimming only */
+static struct { int tick; t3_vec3 at; float k; bool near; } BL[24];
+static int bl_n;
+float fx_blast_k(int tick, t3_vec3 at) {
+  int n = bl_n < 24 ? bl_n : 24;
+  for (int i = 0; i < n; i++)
+    if (BL[i].tick == tick && v3dot(v3sub(BL[i].at, at), v3sub(BL[i].at, at)) < 1e-4f) return BL[i].k;
+  float d = sqrtf(dist2_to_cams(at));
+  float k = 0.35f + 0.65f * CW_CLAMP((d - 5.0f) / 12.0f, 0, 1);
+  bool near = FX.ncams && d < 18.0f;
+  if (fx_blast_calm && near) {
+    int recent = 0;
+    for (int i = 0; i < n; i++)
+      if (BL[i].near && tick >= BL[i].tick && tick - BL[i].tick < 60) recent++;
+    if (recent >= 1) k *= 0.4f;
+  }
+  BL[bl_n % 24].tick = tick, BL[bl_n % 24].at = at, BL[bl_n % 24].k = k, BL[bl_n % 24].near = near;
+  bl_n++;
+  return k;
+}
+
+float fx_cam_dist2(t3_vec3 p) { return dist2_to_cams(p); }
+
 static void kart_tick(const sim *s, int i) {
   kfx *f = &FX.k[i];
   const kart *k = &s->k[i];
@@ -796,15 +865,19 @@ static void kart_tick(const sim *s, int i) {
   if (i == 0 && FX.dev_state == 8) mode = PM_OIL;
   if (i == 0 && FX.dev_state) water = water || FX.dev_state == 3;
   if (!near && mode != PM_FALL) mode = mid && mode != PM_MIST ? mode : PM_NONE;
-  if (mode != PM_NONE && mode != f->puff_mode) {
-    f->puff_mode = mode;
+  /* (sw blast_calm) the puff of a kart by a camera is thinner: a kart spinning or running on dirt or in water beside the
+   * chase camera threw dust and mist that, in the sun, rolled through the view as pale balls one after another (the flash
+   * sweep: Sunspire Keep, 30 s; Floodgate, 26.7 s). A fifth at 4 m, whole from 15 m */
+  float pa = fx_blast_calm ? 0.2f + 0.8f * CW_CLAMP((sqrtf(f->dist2) - 4.0f) / 11.0f, 0, 1) : 1.0f;
+  if (mode != PM_NONE && (mode != f->puff_mode || fabsf(pa - f->puff_a) > 0.05f)) {
+    f->puff_mode = mode, f->puff_a = pa;
     switch (mode) {
-    case PM_DUST: set_puff_ramp(f->puff.n, FX.dust_rgb[0], FX.dust_rgb[1], FX.dust_rgb[2], 0.42f); break;
-    case PM_SMOKE: set_puff_ramp(f->puff.n, 0.78f, 0.78f, 0.8f, 0.5f); break;
-    case PM_SNOW: set_puff_ramp(f->puff.n, 0.95f, 0.98f, 1, 0.6f); break;
-    case PM_MIST: set_puff_ramp(f->puff.n, 0.85f, 0.92f, 0.98f, 0.4f); break;
-    case PM_OIL: set_puff_ramp(f->puff.n, 0.06f, 0.055f, 0.05f, 0.8f); break;
-    default: set_puff_ramp(f->puff.n, 0.55f, 0.55f, 0.58f, 0.6f); break;
+    case PM_DUST: set_puff_ramp(f->puff.n, FX.dust_rgb[0], FX.dust_rgb[1], FX.dust_rgb[2], 0.42f * pa); break;
+    case PM_SMOKE: set_puff_ramp(f->puff.n, 0.78f, 0.78f, 0.8f, 0.5f * pa); break;
+    case PM_SNOW: set_puff_ramp(f->puff.n, 0.95f, 0.98f, 1, 0.6f * pa); break;
+    case PM_MIST: set_puff_ramp(f->puff.n, 0.85f, 0.92f, 0.98f, 0.4f * pa); break;
+    case PM_OIL: set_puff_ramp(f->puff.n, 0.06f, 0.055f, 0.05f, 0.8f * pa); break;
+    default: set_puff_ramp(f->puff.n, 0.55f, 0.55f, 0.58f, 0.6f * pa); break;
     }
   }
   if (cw_node_valid(f->puff.n)) {
@@ -879,6 +952,10 @@ static void kart_tick(const sim *s, int i) {
   }
   if (i == 0 && FX.dev_state == 4) sm = ST_HIT;
   if (i == 0 && FX.dev_state == 9) sm = ST_TRICK;
+  /* (sw blast_calm) no sparkle trail through a trick within 12 m of a camera: on the kart a chase camera follows its
+   * white stars streamed past the camera as glowing balls, a flash at each (the flash sweep: Floodgate, 26.7 s); the
+   * HUD's TRICK! says it there, as for a trick's sparkles (sw trick_soft) */
+  if (sm == ST_TRICK && fx_blast_calm && f->dist2 < 12.0f * 12.0f) sm = ST_NONE;
   if (sm != ST_NONE && !cw_node_valid(f->stars.n)) {
     f->stars = emit_make(f->root, "Stars", R_STARS, 180 + i);
     f->stars_mode = ST_NONE;
