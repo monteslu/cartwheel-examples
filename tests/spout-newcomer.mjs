@@ -4,6 +4,8 @@
 // when the screen shows a white wave front coming down the stream it is in (hud.wave_near is that front, drawn);
 // hops ({jump}) when it has not gained height for a second (a slick band). It must reach the top within 60 s with no
 // wash. The rain now pushes a stream across the climber's line, so the waves must be read.
+// The climb runs inside romdev as one input({op:'policy'}) call: romdev reads the fields every 6 frames and runs the
+// climber below in its sandbox, so a run is about a dozen requests, not a thousand.
 // Control: sw hide_waves 1 (the wave fronts undrawn) gets the same newcomer washed down.
 //   node tests/spout-newcomer.mjs [--gl] [--webgpu] [--cart <path>]
 import { ROMDEV_URL } from './lib/romdev-url.mjs';
@@ -29,12 +31,24 @@ const tool = async (name, args) => {
 };
 const state = async () => { const v = await tool('wasm', { op: 'debugState' }), o = {}; for (const f of v.fields) o[f.name] = f.values ?? f.value; return o; };
 const step = (frames) => tool('frame', { op: 'step', frames });
-const pads = (p0, p1 = {}) => tool('input', { op: 'set', ports: [p0, p1] });
 /* ranges, not loops: the pad held for a stretch of frames and those frames stepped, in one request */
 const hold = (frames, p0, p1 = {}) => tool('input', { op: 'sequence', steps: [{ input: { ports: [p0, p1] }, frames }] });
 const press = async (port, b) => { const a = [{}, {}]; a[port] = { [b]: true }; await hold(4, ...a); await hold(20, {}, {}); };
 let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
+
+/* the climber, sent to romdev as source (self-contained): holds up, braces on a drawn wave front, hops when stuck */
+function climber() {
+  let still = 0, best = 0;
+  return (k) => {
+    if (k['game.state'] !== 2) return { stop: true, result: { best } };
+    const y = k['spider.pos'][1];
+    if (y > best + 0.05) best = y, still = 0; else still += 6;
+    const brace = !!k['hud.wave_near'], hop = !brace && still >= 60;
+    if (hop) still = 0;
+    return { ports: [{ up: !brace, east: brace, south: hop }, {}], result: { best } };
+  };
+}
 
 async function run(backend, tag, idle, pre) {
   const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
@@ -43,19 +57,14 @@ async function run(backend, tag, idle, pre) {
   if (pre) await tool('wasm', { op: 'command', text: pre });
   if (idle) await press(1, 'south'); // a second pad, then never again
   for (let n = 0; n < 10 && (await state())['game.state'] !== 2; n++) await press(0, 'south'); // title, then the first spout
-  let k = await state(), still = 0, best = 0, f = 0;
-  for (; f < 60 * 60 && k['game.state'] === 2; f += 6) {
-    const y = k['spider.pos'][1];
-    if (y > best + 0.05) best = y, still = 0; else still += 6;
-    const brace = !!k['hud.wave_near'], hop = !brace && still >= 60;
-    if (hop) still = 0;
-    await pads({ up: !brace, east: brace, south: hop });
-    await step(6);
-    k = await state();
-    if (f === 900) await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-climb.png`) });
-  }
-  await pads({}, {});
-  const r = { state: k['game.state'], washes: k['washes'], knocks: k['knocks'], secs: f / 60, height: best };
+  /* the climb, one request: every 6 frames the climber looks and picks the pad for the next 6 */
+  const p = await tool('input', {
+    op: 'policy', script: `(${climber.toString()})()`, every: 6, maxFrames: 60 * 60,
+    fields: ['game.state', 'spider.pos', 'hud.wave_near', 'washes', 'knocks'],
+    shots: { dir: OUT, prefix: `${backend}-${tag}-climb`, at: [906] },
+  });
+  const k = p.fields, f = p.framesRun;
+  const r = { state: k['game.state'], washes: k['washes'], knocks: k['knocks'], secs: f / 60, height: p.result?.best ?? 0 };
   await tool('host', { op: 'shutdown' });
   return r;
 }
