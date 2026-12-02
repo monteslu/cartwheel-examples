@@ -20,6 +20,8 @@
 //   hands     study hands (study.c, three seeds): the climber that braces for the waves it sees, on the stick and
 //             hand over hand: a steady five pulls a second beats the stick by 5% or more, a ragged rhythm is slower than
 //             the stick. Control: one hand pressed every time (and no hop) never pulls: no climb to the top.
+// The climbs run inside romdev as one input({op:'policy'}) call each: romdev reads the fields every 10 frames and runs
+// the climber below in its sandbox (the same looks and decisions the loop made, one request a climb, not 700).
 //   node tests/spout-feel.mjs [--gl] [--webgpu] [--cart <path>]
 import { ROMDEV_URL } from './lib/romdev-url.mjs';
 import { resolve, dirname, join } from 'node:path';
@@ -46,9 +48,7 @@ const cmd = async (text) => { const j = await tool('wasm', { op: 'command', text
 const state = async () => { const v = await tool('wasm', { op: 'debugState' }), o = {}; for (const f of v.fields) o[f.name] = f.values ?? f.value; return o; };
 const step = (frames) => tool('frame', { op: 'step', frames });
 const pads = (p0) => tool('input', { op: 'set', ports: [p0, {}] });
-/* ranges, not loops: a press is one request (held 4 frames, let go for 20), a decision of the climb one request (the pad
-   held for its 10 frames) and one read */
-const hold = (p0, frames) => tool('input', { op: 'sequence', steps: [{ input: { ports: [p0, {}] }, frames }] });
+/* ranges, not loops: a press is one request (held 4 frames, let go for 20); a climb is one input({op:'policy'}) */
 const press = (b) => tool('input', { op: 'sequence', steps: [{ input: { ports: [{ [b]: true }, {}] }, frames: 4 }, { input: { ports: [{}, {}] }, frames: 20 }] });
 let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
@@ -63,22 +63,30 @@ const hazards = (h) => {
   return { ok: holdWashed && tellClean && fair, holdWashed,
     text: `hold ${h.hold.map((c) => `${(c.ticks / 60).toFixed(1)} s ${c.washes}w ${c.pecks}p`).join(', ')}; tell ${h.tell.map((c) => `${(c.ticks / 60).toFixed(1)} s ${c.washes}w`).join(', ')}` };
 };
-async function climb(backend, pre, keep) {
-  if (!keep) await load(backend);
-  if (pre) await cmd(pre);
-  for (let n = 0; n < 10 && (await state())['game.state'] !== 2; n++) await press('south');
-  let k = await state(), over = 0, samples = 0, banner = 0, still = 0, best = 0;
-  for (let f = 0; f < 60 * 60 && k['game.state'] === 2; f += 10) {
+/* the climber, sent to romdev as source (self-contained): every 10 frames it looks; from the second look on it counts
+   the HUD over the pipe and the rain warning (the read after each 10-frame hold); it holds up, braces on a drawn wave
+   front, hops when it has not gained height for a second; it stops when the climb ends or after 60 s of looks */
+function climber() {
+  let over = 0, samples = 0, banner = 0, still = 0, best = 0;
+  return (k, h, t) => {
+    if (t.look > 0) { over += +k['hud.over_pipe'] > 0, samples++; banner += +k['weather'] === 1; }
+    const tally = { over, samples, banner };
+    if (k['game.state'] !== 2 || t.frame >= 60 * 60) return { stop: true, result: tally };
     const y = k['spider.pos'][1];
     if (y > best + 0.05) best = y, still = 0; else still += 10;
     const brace = !!k['hud.wave_near'], hop = !brace && still >= 60;
     if (hop) still = 0;
-    await hold({ up: !brace, east: brace, south: hop }, 10);
-    k = await state();
-    over += +k['hud.over_pipe'] > 0, samples++;
-    banner += +k['weather'] === 1;
-  }
-  await pads({});
+    return { ports: [{ up: !brace, east: brace, south: hop }, {}], result: tally };
+  };
+}
+async function climb(backend, pre, keep) {
+  if (!keep) await load(backend);
+  if (pre) await cmd(pre);
+  for (let n = 0; n < 10 && (await state())['game.state'] !== 2; n++) await press('south');
+  const p = await tool('input', { op: 'policy', script: `(${climber.toString()})()`, every: 10, maxFrames: 60 * 60 + 10,
+    fields: ['game.state', 'spider.pos', 'hud.wave_near', 'hud.over_pipe', 'weather'] });
+  const { over, samples, banner } = p.result;
+  const k = await state();
   const r = { over, samples, banner, state: k['game.state'], medal: k['win.medal'], ribbons: k['win.ribbons'], rec: k['rec.hash'], washes: k['washes'] + k['knocks'], flies: k['flies'] };
   if (!keep) await tool('host', { op: 'shutdown' });
   return r;
