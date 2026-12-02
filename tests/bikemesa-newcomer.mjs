@@ -3,6 +3,7 @@
 // played. Once a seat still choosing has not pressed anything for five seconds, P1's READY panel offers "(A) start
 // now"; P1 presses it, the idle seat sits the race out and P1 rides Red Rock Run to the finish. (A seat still picking
 // is waited for.)
+// The pedalling to the results plays inside romdev as one input({op:'policy'}) call: a run is about twenty requests.
 // Control: sw idle_wait 1 (a joined seat that never readies holds the start, as the game once did) must leave P1
 // on the pick with the race never started.
 //   node tests/bikemesa-newcomer.mjs [--gl] [--webgpu] [--cart <path>]
@@ -28,13 +29,17 @@ const tool = async (name, args) => {
   if (!r.ok || j?.error) { console.error(`romdev ${name}: ${t.slice(0, 400)}`); await bye(3); }
   return j;
 };
+const debugState = async () => { const v = await tool('wasm', { op: 'debugState' }), o = {}; for (const f of v.fields) o[f.name] = f.values ?? f.value; return o; };
 const rd = async (n) => { const v = await tool('wasm', { op: 'read', name: n }); return v.values ?? v.value; };
 const step = (frames) => tool('frame', { op: 'step', frames });
 const pads = (p0, p1 = {}) => tool('input', { op: 'set', ports: [p0, p1] });
-/* ranges, not loops: the pad held for a stretch of frames and those frames stepped, in one request */
-const hold = (frames, p0, p1 = {}) => tool('input', { op: 'sequence', steps: [{ input: { ports: [p0, p1] }, frames }] });
-const press = async (port, b) => { const a = [{}, {}]; a[port] = { [b]: true }; await hold(4, ...a); await hold(20, {}, {}); };
+/* a press: the button held 4 frames on one pad, then 20 frames of nothing, one request */
+const press = (port, b) => { const a = [{}, {}]; a[port] = { [b]: true }; return tool('input', { op: 'sequence', steps: [{ input: { ports: a }, frames: 4 }, { input: { ports: [{}, {}] }, frames: 20 }] }); };
 const GS = { TITLE: 0, SELECT: 1, RIDE: 3, FINISH: 5, CHARACTER: 7 };
+/* the rider, sent to romdev as source: pedal for the next 2 s unless the game is on one of the `end` states */
+function pedal(end) {
+  return (f) => (end.includes(+f['game.state']) ? { stop: true } : { ports: [{ south: true }, {}], hold: 120 });
+}
 let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
 
@@ -53,14 +58,16 @@ async function run(backend, tag, idle, pre) {
   await step(60);
   const picked = +(await rd('game.state'));
   if (picked === GS.SELECT) await press(0, 'south');        /* track 1: "(A) ride" */
-  let state = +(await rd('game.state'));
-  for (let f = 0; f < 60 * 120 && state !== GS.FINISH && state !== GS.CHARACTER && state !== GS.SELECT; f += 120) {
-    await hold(120, { south: true }, {});         /* pedal */
-    state = +(await rd('game.state'));
-  }
+  /* pedal until the results (or back on a menu), looking every 2 s, at most 2 minutes: one request inside romdev */
+  const p = await tool('input', {
+    op: 'policy', every: 120, maxFrames: 60 * 120, release: false, fields: ['game.state'],
+    script: `(${pedal.toString()})(${JSON.stringify([GS.FINISH, GS.CHARACTER, GS.SELECT])})`,
+  });
+  const state = +p.fields['game.state'];
   await pads({}, {});
   await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-end.png`) });
-  return { joined, picked, state, finished: +(await rd('finished')), checkpoint: +(await rd('checkpoint')), ticks: +(await rd('ride.ticks')), riders: +(await rd('players')) };
+  const s = await debugState();
+  return { joined, picked, state, finished: +s.finished, checkpoint: +s.checkpoint, ticks: +s['ride.ticks'], riders: +s.players };
 }
 
 for (const backend of BACKENDS) {
