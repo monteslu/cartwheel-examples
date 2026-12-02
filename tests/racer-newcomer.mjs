@@ -28,10 +28,11 @@ const tool = async (name, args) => {
 };
 const rd = async (n) => { const v = await tool('wasm', { op: 'read', name: n }); return v.values ?? v.value; };
 const step = (frames) => tool('frame', { op: 'step', frames });
-const pads = (p0, p1 = {}) => tool('input', { op: 'set', ports: [p0, p1] });
-/* ranges, not loops: the pad held for a stretch of frames and those frames stepped, in one request */
-const hold = (frames, p0, p1 = {}) => tool('input', { op: 'sequence', steps: [{ input: { ports: [p0, p1] }, frames }] });
-const press = async (port, b) => { const a = [{}, {}]; a[port] = { [b]: true }; await hold(4, ...a); await hold(26, {}, {}); };
+/* ranges, not loops: a press (4 frames down, 26 up) is one request, and it reads the fields named after it */
+const press = async (port, b, fields) => {
+  const a = [{}, {}]; a[port] = { [b]: true };
+  return (await tool('input', { op: 'sequence', steps: [{ input: { ports: a }, frames: 4 }, { input: { ports: [{}, {}] }, frames: 26 }], ...(fields ? { fields } : {}) })).fields;
+};
 const M = { JOIN: 1, VEHICLE: 2, MAP: 3, RACE: 6 }, PH_RACE = 2;
 let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
@@ -47,31 +48,34 @@ async function run(backend, tag, idle, pre) {
     await press(0, 'south');
     await press(1, 'south');                                 /* "Press (A) to join", then never touched again */
   }
-  await press(0, 'south');                                   /* RACE, or CONTINUE */
-  const humans = +(await rd('ui.humans'));
+  const humans = (await press(0, 'south', ['ui.humans']))['ui.humans']; /* RACE, or CONTINUE */
   await press(0, 'south');                                   /* "(A) READY" */
-  await step(idle ? 330 : 30);                               /* P1 waits on the idle seat */
-  await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-ready.png`) });
+  /* P1 waits on the idle seat */
+  await tool('frame', { op: 'stepAndShot', frames: (idle ? 330 : 30) + 1, path: join(OUT, `${backend}-${tag}-ready.png`) });
   if (+(await rd('ui.mode')) === M.VEHICLE) await press(0, 'south'); /* "(A) START NOW" */
-  await step(30);
-  const picked = +(await rd('ui.mode'));
+  const picked = (await tool('frame', { op: 'step', frames: 30, fields: ['ui.mode'] })).fields['ui.mode'];
   if (picked === M.MAP) await press(0, 'south');             /* "START RACE" ("(A) go") */
-  let phase = 0, mode = picked; /* the menus' demo race runs behind them: only the race's own GO counts */
   /* the new race's own GO: ui.mode turns RACE on the press, while race.phase still holds the demo race's (it runs behind the
    * menus) until the new race has loaded, so its grid or countdown has to be seen first (the old wait sometimes took the
-   * demo race's phase and the press of the gas went into the loading and the countdown) */
-  let fresh = false;
-  for (let f = 0; f < 1200 && !(fresh && phase === PH_RACE); f += 30) {
-    await step(30); mode = +(await rd('ui.mode')); phase = +(await rd('race.phase'));
-    if (mode === M.RACE && phase < PH_RACE) fresh = true;
-    if (mode !== M.RACE) fresh = false;
-  }
-  const prog0 = (await rd('karts.prog'))[0];
-  await hold(300, { south: true }, {});          /* floor it */
-  await pads({}, {});
-  const prog1 = (await rd('karts.prog'))[0];
+   * demo race's phase and the press of the gas went into the loading and the countdown). A look every 30 frames, for
+   * 1200 frames at most, inside romdev in one request (input({op:'policy'})) */
+  const go = await tool('input', {
+    op: 'policy', seed: 1, fields: ['ui.mode', 'race.phase', 'karts.prog'], every: 30, maxFrames: 1230,
+    script: `(() => { let fresh = false; return (f, h, t) => {
+      if (t.frame === 0) return {};
+      const mode = f['ui.mode'], phase = f['race.phase'];
+      if (mode === ${M.RACE} && phase < ${PH_RACE}) fresh = true;
+      if (mode !== ${M.RACE}) fresh = false;
+      if ((fresh && phase === ${PH_RACE}) || t.frame >= 1200) return { stop: true, result: { mode, phase } };
+      return {};
+    }; })()`,
+  });
+  if (go.stopped?.reason !== 'script') { console.error(`romdev policy: ran out (${JSON.stringify(go.stopped)})`); await bye(3); }
+  const { mode, phase } = go.result, prog0 = go.fields['karts.prog'][0];
+  /* floor it for 300 frames, then let go; the race's seats and views read with the distance (they are set before the GO) */
+  const after = (await tool('input', { op: 'sequence', steps: [{ input: { ports: [{ south: true }, {}] }, frames: 300 }, { input: { ports: [{}, {}] }, frames: 0 }], fields: ['karts.prog', 'ui.humans', 'views'] })).fields;
   await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-race.png`) });
-  return { humans, picked, phase: mode === M.RACE ? phase : -1, racers: +(await rd('ui.humans')), views: +(await rd('views')), gained: prog1 - prog0 };
+  return { humans, picked, phase: mode === M.RACE ? phase : -1, racers: after['ui.humans'], views: after['views'], gained: after['karts.prog'][0] - prog0 };
 }
 
 for (const backend of BACKENDS) {
@@ -86,6 +90,5 @@ for (const backend of BACKENDS) {
   check('control: sw idle_wait 1, the idle seat holds P1 on the ride pick', ctl.humans === 2 && ctl.picked === M.VEHICLE && ctl.phase !== PH_RACE,
     `${ctl.humans} seats, mode ${ctl.picked} after P1's press, race phase ${ctl.phase}`);
 }
-await pads({}, {});
 console.log(fail ? `${fail} FAILED` : 'all ok');
 await bye(fail ? 1 : 0);
