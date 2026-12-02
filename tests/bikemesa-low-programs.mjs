@@ -3,6 +3,8 @@
 // of track 1. Auto steps a busy machine down to these presets, where a missing state is a red "no program" banner over
 // the rider pick and the grass left undrawn (seen on the v0.19.7 cart: 2 states at Low on WebGPU). The pipeline's own
 // report is read every second (cw.three.missing, cw.three.missing_states) and must stay empty.
+// Each run is a few requests: the presses, the waits and the reads of the report play inside romdev as two
+// input({op:'policy'}) calls.
 // Control: --control-cart <a cart built before the fix> must report the missing states on WebGPU.
 //   node tests/bikemesa-low-programs.mjs [--gl] [--webgpu] [--cart <path>] [--control-cart <path>]
 import { ROMDEV_URL } from './lib/romdev-url.mjs';
@@ -34,20 +36,46 @@ const rd = async (n) => { const v = await tool('wasm', { op: 'read', name: n });
 const step = (frames) => tool('frame', { op: 'step', frames });
 const pads = (p0, p1 = {}) => tool('input', { op: 'set', ports: [p0, p1] });
 /* ranges, not loops: the pad held for a stretch of frames and those frames stepped, in one request */
-const hold = (frames, p0, p1 = {}) => tool('input', { op: 'sequence', steps: [{ input: { ports: [p0, p1] }, frames }] });
-const press = async (port, b) => { const a = [{}, {}]; a[port] = { [b]: true }; await hold(4, ...a); await hold(20, {}, {}); };
+/* a press: the button held 4 frames on one pad, then 20 frames of nothing */
+const pressOps = (port, b) => { const a = [{}, {}]; a[port] = { [b]: true }; return [{ ports: a, frames: 4 }, { ports: [{}, {}], frames: 20 }]; };
 let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
 
-/* the most states the pipeline reported missing at once, and their names */
-async function survey(acc) {
-  const n = +(await rd('cw.three.missing'));
-  if (n > 0) {
-    const t = (await tool('wasm', { op: 'read', name: 'cw.three.missing_states' })).text ?? '';
-    for (const s of String(t).split('\n').filter(Boolean)) acc.states.add(s);
-  }
-  acc.max = Math.max(acc.max, n);
-  acc.quality.add(+(await rd('cw.quality')));
+/*
+ * Ranges, not loops: a stretch of the run is one input({op:'policy'}) call that plays these ops inside romdev, the
+ * pipeline's report read at the looks where the old client loop read it:
+ *   {ports?, frames}        hold the pads (no ports: whatever is held) for that many frames
+ *   {survey: 1}             the most states the pipeline reported missing at once, their names, the presets seen
+ *   {when: state, ops}      these ops only if game.state is `state` now
+ */
+function surveyor(a) {
+  const q = a.ops.slice(), acc = { max: 0, states: [], quality: [] };
+  return (f) => {
+    while (q.length) {
+      const o = q.shift();
+      if (o.survey) {
+        const n = +f['cw.three.missing'];
+        if (n > 0) for (const s of String(f['cw.three.missing_states'] ?? '').split('\n').filter(Boolean)) if (!acc.states.includes(s)) acc.states.push(s);
+        acc.max = Math.max(acc.max, n);
+        if (!acc.quality.includes(+f['cw.quality'])) acc.quality.push(+f['cw.quality']);
+        continue;
+      }
+      if (o.when !== undefined) { if (+f['game.state'] === o.when) q.unshift(...o.ops); continue; }
+      return o.ports ? { ports: o.ports, hold: o.frames } : { hold: o.frames };
+    }
+    return { stop: true, result: { ...acc, done: true } };
+  };
+}
+async function play(ops, acc) {
+  const budget = JSON.stringify(ops).match(/"frames":\d+/g).reduce((s, m) => s + +m.slice(9), 0) + 1;
+  const p = await tool('input', {
+    op: 'policy', script: `(${surveyor.toString()})(${JSON.stringify({ ops })})`, maxFrames: budget, release: false,
+    fields: ['cw.three.missing', 'cw.three.missing_states', 'cw.quality', 'game.state'],
+  });
+  if (!p.result || !p.result.done) { console.error(`romdev policy stopped early: ${JSON.stringify(p.stopped)}`); await bye(3); }
+  acc.max = Math.max(acc.max, p.result.max);
+  for (const s of p.result.states) acc.states.add(s);
+  for (const q of p.result.quality) acc.quality.add(q);
 }
 
 async function run(cart, backend, quality, two, tag) {
@@ -57,16 +85,21 @@ async function run(cart, backend, quality, two, tag) {
   await tool('wasm', { op: 'command', text: `quality ${quality}` });
   await tool('wasm', { op: 'command', text: 'quality lock' });
   const acc = { max: 0, states: new Set(), quality: new Set() };
-  await step(60); await survey(acc);                         /* the title */
-  await press(0, 'south');
-  if (two) await press(1, 'south');                          /* a second pad joins: the pick in split screen */
-  for (let i = 0; i < 3; i++) { await press(0, 'south'); await survey(acc); }
-  for (let f = 0; f < 360; f += 60) { await step(60); await survey(acc); }
-  await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-pick.png`) });
-  if (two && +(await rd('game.state')) === 7) await press(0, 'south'); /* "(A) start now" */
+  /* the title (the pipeline registers its report fields on its first frames, so the policy starts after them) */
   await step(60);
-  if (+(await rd('game.state')) === 1) await press(0, 'south');        /* track 1 */
-  for (let f = 0; f < 600; f += 60) { await hold(60, { south: true }, {}); await survey(acc); }
+  const first = [{ survey: 1 }];
+  first.push(...pressOps(0, 'south'));
+  if (two) first.push(...pressOps(1, 'south'));                /* a second pad joins: the pick in split screen */
+  for (let i = 0; i < 3; i++) first.push(...pressOps(0, 'south'), { survey: 1 });
+  for (let f = 0; f < 360; f += 60) first.push({ frames: 60 }, { survey: 1 });
+  await play(first, acc);
+  await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-pick.png`) });
+  const ride = [];
+  if (two) ride.push({ when: 7, ops: pressOps(0, 'south') });  /* "(A) start now" */
+  ride.push({ frames: 60 });
+  ride.push({ when: 1, ops: pressOps(0, 'south') });           /* track 1 */
+  for (let f = 0; f < 600; f += 60) ride.push({ ports: [{ south: true }, {}], frames: 60 }, { survey: 1 });
+  await play(ride, acc);
   await pads({}, {});
   await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-ride.png`) });
   return { ...acc, state: +(await rd('game.state')) };
