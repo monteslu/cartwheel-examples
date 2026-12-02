@@ -46,9 +46,14 @@ async function run(backend, tag, idle, pre) {
   if (pre) await tool('wasm', { op: 'command', text: pre });
   if (idle) await press(1, 'south');                        /* "P2 (A) JOIN", then never touched again */
   await press(0, 'south');                                  /* "(A) drive": QUICK MATCH */
-  for (let f = 0; f < 600 && +(await rd('bout.phase')) !== PH_GO; f += 10) await step(10);
-  const views = +(await rd('views'));
-  const atFlag = await rd('hint.frames');
+  /* the flag, looked for every 10 frames for at most 600 (ranges, not loops: one read, then one step romdev stops at the
+     flag, reading the views and the hint in the same request) */
+  let views, atFlag;
+  if (+(await rd('bout.phase')) === PH_GO) views = +(await rd('views')), atFlag = await rd('hint.frames');
+  else {
+    const k = (await tool('frame', { op: 'step', frames: 600, stopWhen: { field: 'bout.phase', equals: PH_GO, every: 10 }, fields: ['views', 'hint.frames'] })).fields;
+    views = +k['views'], atFlag = k['hint.frames'];
+  }
   await step(60);                                           /* a newcomer looks for the gas */
   const read = await rd('hint.frames');
   await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-hint.png`) });
