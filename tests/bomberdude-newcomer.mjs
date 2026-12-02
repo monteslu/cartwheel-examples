@@ -40,7 +40,21 @@ const press = async (port, b) => { const a = [{}, {}]; a[port] = { [b]: true }; 
 const GS_PLAY = 4, GS_ROUND_END = 5;
 let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
-const until = async (cond, max, every = 10) => { for (let f = 0; f < max; f += every) { if (await cond()) return f; await step(every); } return -1; };
+/* wait for a debug field ({field, equals, index?}), looking every `every` frames for at most `max`: the frames it took, or
+   -1. Ranges, not loops: one read, then one step that romdev stops when the field is met (it looks at the same frames the
+   old step-and-read loop did: 0, every, 2 every, ... below max), and when it is not met the last `every` frames the
+   loop stepped after its last look */
+const until = async (cond, max, every = 10) => {
+  const v = await rd(cond.field), now = Array.isArray(v) ? v[cond.index ?? 0] : v;
+  if (+now === cond.equals) return 0;
+  const n = Math.ceil(max / every);
+  if (n > 1) {
+    const r = await tool('frame', { op: 'step', frames: (n - 1) * every, stopWhen: { ...cond, every } });
+    if (r.stopped) return r.framesRun;
+  }
+  await step(every);
+  return -1;
+};
 
 async function run(backend, tag, idle, pre) {
   const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: process.env.CW_GPU_POWER || 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
@@ -52,12 +66,12 @@ async function run(backend, tag, idle, pre) {
     await press(1, 'south');                                /* "pads 2-4 press A to join", then never touched again */
     await press(0, 'south'); await press(0, 'south');
   } else await press(0, 'south');                           /* QUICK BATTLE, selected on the title */
-  const toPlay = await until(async () => +(await rd('game.state')) === GS_PLAY, 600);
+  const toPlay = await until({ field: 'game.state', equals: GS_PLAY }, 600);
   await step(30);                                           /* GO: the controls line names {bomb} */
   await press(0, 'south');                                  /* a bomb, dropped where the newcomer stands, and stays */
-  const ko = await until(async () => (await rd('players.riding'))[0] === 1, 600);
+  const ko = await until({ field: 'players.riding', index: 0, equals: 1 }, 600);
   const koTick = +(await rd('round.tick'));
-  const hinted = await until(async () => +(await rd('hud.ride_hint')) === 0, 240);
+  const hinted = await until({ field: 'hud.ride_hint', equals: 0 }, 240);
   let thrown = -1;
   if (hinted >= 0) {
     await step(60);                                         /* reads the line */
@@ -69,7 +83,7 @@ async function run(backend, tag, idle, pre) {
   } else await step(300);
   const throwTick = +(await rd('round.tick'));
   const throws = (await rd('players.throws'))[0];
-  const end = await until(async () => +(await rd('game.state')) === GS_ROUND_END, 13000, 60);
+  const end = await until({ field: 'game.state', equals: GS_ROUND_END }, 13000, 60);
   const idleMax = +(await rd('round.idle_max'));
   await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-end.png`) });
   return { toPlay, ko, hinted, thrown, throws, secs: (throwTick - koTick) / 60, end, idleMax };
