@@ -8,8 +8,9 @@
 // miss `expect`, or the gate could not tell a different ride apart. The WebGPU leg must match the GL leg's named
 // state exactly (state.hash, bike.pos and every expected field).
 //
-// Ranges, never a loop over frames: a stretch of held input is one request (an input sequence); the waits look at
-// the state every 10 frames. The request count is printed for each ride.
+// Ranges, never a loop over frames: romdev plays each stretch inside the host as one input({op:'policy'}) call (the
+// menus with the waits that look at the state every 10 frames, then the ride from GO), so a run is about ten
+// requests (a touch tap adds three). The request count is printed for each ride.
 //
 //   node tests/bikemesa-rides.mjs [ride ...] [--gl | --webgpu | --gpu gl|webgpu]
 import { ROMDEV_HOST, ROMDEV_PORT } from './lib/romdev-url.mjs';
@@ -90,42 +91,99 @@ function ports(e, n) {
   return out;
 }
 const hold = (steps) => post('input', { op: 'sequence', steps: steps.filter((s) => s.frames > 0) });
-const press = (p, frames = 3, after = 14) => hold([{ input: { ports: p }, frames }, { input: { ports: p.map(() => ({})) }, frames: after }]);
 
-/** step (with nothing held) until pred(state) holds, looking every `every` frames; the last state read */
-async function waitFor(pred, what, cap, n, every = 10) {
-  for (let f = 0; ; f += every) {
-    const s = await state();
-    if (pred(s)) return s;
-    if (f >= cap) throw new Error(`gave up waiting for ${what} after ${cap} frames (game.state ${s['game.state']})`);
-    await hold([{ input: { ports: ports(null, n) }, frames: every }]);
-  }
+/*
+ * A run is a plan: ops romdev plays inside the host as one input({op:'policy'}) call, the policy looking at the
+ * fields where the old client loop read the state, so the frames and the input are the same as before:
+ *   {ports, frames}              hold the pad for that many frames
+ *   {until, every, cap, ports}   step `every` frames at a time (the pad held) until the fields meet `until`
+ *                                ({gt: {field: v}} or {eq: {field: v}}), looking before each step; past `cap` frames
+ *                                the run fails with `err` (and game.state when `state` is set)
+ *   {ticks, err}                 the fields' ticks must equal this (a frame that ran other than one tick fails)
+ *   {log}                        hand the trace fields back at this look (--trace)
+ * A touch ({pointers}) is an input romdev's policy cannot send: the plan is cut there into policy calls, with the
+ * pointer requests between them.
+ */
+function runner(a) {
+  const plan = a.plan;
+  let i = 0, waited = 0;
+  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  const met = (c, f) => c.gt ? Object.entries(c.gt).every(([k, v]) => f[k] > v) : Object.entries(c.eq).every(([k, v]) => same(f[k], v));
+  return (f) => {
+    let log;
+    for (; i < plan.length; i++) {
+      const op = plan[i];
+      if (op.log !== undefined) { log = { at: op.log, f: a.trace.map((k) => f[k]) }; continue; }
+      if (op.ticks !== undefined) {
+        if (f.ticks !== op.ticks) return { stop: true, log, result: { error: op.err.replace('$ticks', f.ticks) } };
+        continue;
+      }
+      if (op.until) {
+        if (met(op.until, f)) { waited = 0; continue; }
+        if (waited >= op.cap) return { stop: true, log, result: { error: op.err + (op.state ? ` (game.state ${f['game.state']})` : '') } };
+        waited += op.every;
+        return { ports: op.ports, hold: op.every, log };
+      }
+      i++;
+      return { ports: op.ports, hold: op.frames, log };
+    }
+    return { stop: true, log, result: { done: true } };
+  };
 }
+const TRACE_FIELDS = ['game.state', 'bike.pos', 'bike.velocity', 'bike.angle', 'air.max', 'landings', 'crashes', 'flips', 'race.lanes', 'race.x', 'race.crashes', 'hops', 'checkpoint'];
+const traceLine = (tag, at, v) => {
+  const x = Object.fromEntries(TRACE_FIELDS.map((k, i) => [k, v[i]]));
+  return `  ${tag} +${at}: state ${x["game.state"]} pos ${(x["bike.pos"] || []).map((v) => v.toFixed(1))} vel ${(x["bike.velocity"] || []).map((v) => v.toFixed(1))} ang ${(+x["bike.angle"]).toFixed(2)} air ${x["air.max"]} land ${x.landings} crash ${x.crashes} flips ${x.flips} lanes ${x["race.lanes"]} rx ${(x["race.x"] || []).map((v) => v.toFixed(0))} rc ${x["race.crashes"]} hops ${x.hops} cp ${x.checkpoint}`;
+};
+/** play a plan: one policy call per stretch between touches; the fields at the end */
+async function play(ops, tag) {
+  let chunk = [], fields = null;
+  const flush = async () => {
+    const plan = chunk.filter((o) => !('frames' in o) || o.frames > 0);
+    chunk = [];
+    if (!plan.length) return;
+    const budget = plan.reduce((s, o) => s + (o.frames || 0) + (o.cap || 0), 0) + 1;
+    const p = await post('input', {
+      op: 'policy', script: `(${runner.toString()})(${JSON.stringify({ plan, trace: TRACE_FIELDS })})`, every: 10, maxFrames: budget, release: false,
+      fields: ['game.state', 'ticks', 'ride.start', ...(TRACE ? TRACE_FIELDS : [])],
+    });
+    for (const l of p.logs || []) if (l.log && l.log.f) console.log(traceLine(tag, l.log.at, l.log.f));
+    if (!p.result || p.result.error || !p.result.done) throw new Error(p.result && p.result.error ? p.result.error : `the plan stopped early: ${JSON.stringify(p.stopped)}`);
+    fields = p.fields;
+  };
+  for (const o of ops) {
+    if (!o.pointers) { chunk.push(o); continue; }
+    await flush();
+    for (const q of o.pointers) await post('input', { op: 'pointer', ...q });
+  }
+  await flush();
+  return fields;
+}
+/** wait (nothing held) until pred holds, looking every 10 frames, at most `cap` frames */
+const wait = (until, what, cap, n) => ({ until, every: 10, cap, ports: ports(null, n), state: true, err: `gave up waiting for ${what} after ${cap} frames` });
+const pressOps = (p, frames = 3, after = 14) => [{ ports: p, frames }, { ports: p.map(() => ({})), frames: after }];
 
 let view = null; // cw.view: [logical w, h, picture w, h, x, y]: touch positions are the game's logical pixels
 const fb = (t) => ({ x: Math.round((view ? view[4] : 0) + t.x * (view ? view[2] / view[0] : 1)), y: Math.round((view ? view[5] : 0) + t.y * (view ? view[3] / view[1] : 1)) });
-async function tap(t) {
+const tapOps = (t) => {
   const p = fb(t);
-  await post('input', { op: 'pointer', id: 1, ...p, left: true, active: true });
-  await hold([{ input: { ports: ports(null, 1) }, frames: 3 }]);
-  await post('input', { op: 'pointer', id: 1, ...p, left: false, active: false });
-  await hold([{ input: { ports: ports(null, 1) }, frames: 14 }]);
-}
+  return [{ pointers: [{ id: 1, ...p, left: true, active: true }] }, { ports: ports(null, 1), frames: 3 },
+    { pointers: [{ id: 1, ...p, left: false, active: false }] }, { ports: ports(null, 1), frames: 14 }];
+};
 
 /** the menus as the screen shows them: the title, each seat's rider, bike, paint and READY, then track 1 */
-async function menus(m) {
+function menus(m) {
   const n = m.players;
   const all = (on) => Array.from({ length: n }, (_, i) => (on(i) ? { south: true } : {}));
-  await hold([{ input: { ports: ports(null, n) }, frames: 24 }]); // the title takes a press after 20 ticks
-  if (m.touch) await tap({ x: 480, y: 300 });
-  else await press(all((i) => i === 0));
-  await waitFor((s) => s['game.state'] === GS.CHARACTER, 'the rider pick', 300, n);
-  if (n > 1) await press(all((i) => i > 0)); // pads 2.. join
-  for (let k = 0; k < 3; k++) await press(all(() => true)); // rider, bike, paint: READY
-  await waitFor((s) => s['game.state'] === GS.SELECT, 'the track select', 300, n);
-  await hold([{ input: { ports: ports(null, n) }, frames: 12 }]); // the select takes a press after 10 ticks
-  if (m.touch) await tap({ x: 162, y: 156 }); // track 1's tile
-  else await press(all((i) => i === 0));
+  const ops = [{ ports: ports(null, n), frames: 24 }]; // the title takes a press after 20 ticks
+  ops.push(...(m.touch ? tapOps({ x: 480, y: 300 }) : pressOps(all((i) => i === 0))));
+  ops.push(wait({ eq: { 'game.state': GS.CHARACTER } }, 'the rider pick', 300, n));
+  if (n > 1) ops.push(...pressOps(all((i) => i > 0))); // pads 2.. join
+  for (let k = 0; k < 3; k++) ops.push(...pressOps(all(() => true))); // rider, bike, paint: READY
+  ops.push(wait({ eq: { 'game.state': GS.SELECT } }, 'the track select', 300, n));
+  ops.push({ ports: ports(null, n), frames: 12 }); // the select takes a press after 10 ticks
+  ops.push(...(m.touch ? tapOps({ x: 162, y: 156 }) : pressOps(all((i) => i === 0)))); // track 1's tile
+  return ops;
 }
 
 /**
@@ -143,65 +201,50 @@ async function ride(app, gpu, tag, r) {
     for (const c of r.startCmds || []) await post('wasm', { op: 'command', text: c });
     const v = (await state())['cw.view'];
     view = Array.isArray(v) && v[0] > 0 ? v : null;
-    if (r.menus) await menus(r.menus);
     const starts = !!r.menus || (r.startCmds || []).some((c) => /^track /.test(c));
     let s;
     if (!starts) {
       await hold([{ input: { ports: ports(null, n) }, frames: r.idleFrames }]);
       s = await state();
     } else {
-      s = await waitFor((x) => x['ride.start'] > 0, 'the countdown (ride.start)', 1200, n);
-      const go = s['ride.start'], t0 = s.ticks;
+      // the menus and the wait for the countdown, one request (more around a touch)
+      const at = await play([...(r.menus ? menus(r.menus) : []), wait({ gt: { 'ride.start': 0 } }, 'the countdown (ride.start)', 1200, n)], tag);
+      const go = at['ride.start'], t0 = at.ticks;
       // the input from GO on: entry i held from tick go + at until the next entry (the last to the end)
       const input = (r.input || []).map((e) => ({ ...e, tick: go + e.at }));
       const late = input.filter((e, i) => e.tick < t0 && !(input[i + 1] && input[i + 1].tick <= t0));
       if (late.length && late[0].tick < t0 - 1) throw new Error(`reached the countdown at tick ${t0}, after the input's first entry (tick ${late[0].tick})`);
       const end = go + r.ticks;
-      let at = t0, held = null, touches = new Map();
+      let held = null, touches = new Map();
       const segs = []; // [{entry, from, to}]
       for (let i = 0; i < input.length; i++) {
         const from = Math.max(input[i].tick, t0), to = i + 1 < input.length ? Math.max(input[i + 1].tick, t0) : end;
         if (to > from) segs.push({ e: input[i], from, to });
       }
-      if (!segs.length || segs[0].from > at) segs.unshift({ e: null, from: at, to: segs.length ? segs[0].from : end });
-      // pad-only stretches go as one sequence; a touch change sends its pointers first (they reset the held pad)
-      let batch = [];
-      const flush = async () => { if (batch.length) await hold(batch); batch = []; };
+      if (!segs.length || segs[0].from > t0) segs.unshift({ e: null, from: t0, to: segs.length ? segs[0].from : end });
+      // the ride, one request: a touch change sends its pointers first (they reset the held pad)
+      const ops = [];
       for (const g of segs) {
         const now = new Map(((g.e && g.e.touches) || []).map((t) => [t.id, t]));
         const changed = [...new Set([...touches.keys(), ...now.keys()])].filter((id) => JSON.stringify(touches.get(id)) !== JSON.stringify(now.get(id)));
-        if (changed.length) {
-          await flush();
-          for (const id of changed) {
-            const t = now.get(id) || touches.get(id);
-            await post('input', { op: 'pointer', id, ...fb(t), left: now.has(id), active: now.has(id) });
-          }
-        }
+        if (changed.length) ops.push({ pointers: changed.map((id) => { const t = now.get(id) || touches.get(id); return { id, ...fb(t), left: now.has(id), active: now.has(id) }; }) });
         touches = now;
         held = g.e;
-        if (!TRACE) batch.push({ input: { ports: ports(held, n) }, frames: g.to - g.from });
+        if (!TRACE) ops.push({ ports: ports(held, n), frames: g.to - g.from });
         else for (let f = g.from; f < g.to;) {
           const k = Math.min(g.to, (Math.floor((f - go) / TRACE) + 1) * TRACE + go) - f;
-          batch.push({ input: { ports: ports(held, n) }, frames: k });
+          ops.push({ ports: ports(held, n), frames: k });
           f += k;
-          if ((f - go) % TRACE === 0) { await flush(); const x = await state(); console.log(`  ${tag} +${f - go}: state ${x["game.state"]} pos ${(x["bike.pos"] || []).map((v) => v.toFixed(1))} vel ${(x["bike.velocity"] || []).map((v) => v.toFixed(1))} ang ${(+x["bike.angle"]).toFixed(2)} air ${x["air.max"]} land ${x.landings} crash ${x.crashes} flips ${x.flips} lanes ${x["race.lanes"]} rx ${(x["race.x"] || []).map((v) => v.toFixed(0))} rc ${x["race.crashes"]} hops ${x.hops} cp ${x.checkpoint}`); }
+          if ((f - go) % TRACE === 0) ops.push({ log: f - go });
         }
-        at = g.to;
       }
-      await flush();
-      for (const id of touches.keys()) await post('input', { op: 'pointer', id, ...fb(touches.get(id)), left: false, active: false });
-      s = await state();
-      if (s.ticks !== end) throw new Error(`ended on tick ${s.ticks}, not GO + ${r.ticks} = ${end}: a frame ran other than one tick`);
+      if (touches.size) ops.push({ pointers: [...touches.keys()].map((id) => ({ id, ...fb(touches.get(id)), left: false, active: false })) });
+      ops.push({ ticks: end, err: `ended on tick $ticks, not GO + ${r.ticks} = ${end}: a frame ran other than one tick` });
       // "until": the ride goes on (the last entry held) until the named state holds, looking every 60 frames, at most "cap"
       // frames more: an end that is a game state (the results) rather than a tick
-      if (r.until) {
-        const met = (x) => Object.entries(r.until).every(([k, v]) => same(x[k], v));
-        for (let f = 0; !met(s); f += 60) {
-          if (f >= (r.cap || 1200)) throw new Error(`gave up waiting for ${JSON.stringify(r.until)} ${r.cap || 1200} frames after GO + ${r.ticks}`);
-          await hold([{ input: { ports: ports(held, n) }, frames: 60 }]);
-          s = await state();
-        }
-      }
+      if (r.until) ops.push({ until: { eq: r.until }, every: 60, cap: r.cap || 1200, ports: ports(held, n), err: `gave up waiting for ${JSON.stringify(r.until)} ${r.cap || 1200} frames after GO + ${r.ticks}` });
+      await play(ops, tag);
+      s = await state();
     }
     await post('frame', { op: 'screenshot', path: join(OUT, `${tag}.${gpu}.png`) });
     return s;
