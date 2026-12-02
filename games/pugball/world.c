@@ -652,7 +652,7 @@ static void pug_anim(int i, const pug *u, pug_model *m, panim *a, bool showcase)
   set_rot(m->roll, 0, 0, a->roll + run * 0.05f * cw_sin(a->phase));
   if (a->sneeze > 0) a->sneeze--;
   float sn = a->sneeze > 0 ? cw_sin((14 - a->sneeze) * 0.45f) * 0.35f : 0;
-  m->head->position = (t3_vec3){ 0, 0.235f + run * 0.014f * cw_sin(a->phase * 2 + 0.6f), 0.33f };
+  m->head->position = (t3_vec3){ 0, PUG_HEAD_Y + run * 0.014f * cw_sin(a->phase * 2 + 0.6f), PUG_HEAD_Z };
   set_rot(m->head, sn - run * 0.03f * cw_sin(a->phase * 2), 0, a->roll * -0.4f);
   for (int k = 0; k < 4; k++) {
     float ph = a->phase + (k < 2 ? 0 : 1.6f) + (k & 1) * 0.35f;
@@ -675,7 +675,7 @@ static void pug_anim(int i, const pug *u, pug_model *m, panim *a, bool showcase)
   a->squash_v *= 0.8f;
   a->squash += a->squash_v;
   float sq = cw_clampf(a->squash, -0.3f, 0.3f);
-  m->body->scale = (t3_vec3){ 1 + sq * 0.6f, 1 - sq, 1 + sq * 0.4f };
+  m->body->scale = (t3_vec3){ PUG_VIS * (1 + sq * 0.6f), PUG_VIS * (1 - sq), PUG_VIS * (1 + sq * 0.4f) };
   /* blinks; the tongue lolls at full boost; the jet flames */
   if (a->blink > 0) a->blink--;
   else if (((W.ticks + i * 37) % 211) == 0) a->blink = 7;

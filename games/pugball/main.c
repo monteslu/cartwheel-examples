@@ -1459,6 +1459,8 @@ static void camera_tick(void) {
     else if (!strcmp(v, "face")) eye = v3add(c, (t3_vec3){ 0.15f, 0.25f, -1.05f }), at = v3add(c, (t3_vec3){ 0, 0.2f, -0.35f });
     else if (!strcmp(v, "head")) eye = v3add(c, (t3_vec3){ 0.3f, 0.3f, -0.85f }), at = v3add(c, (t3_vec3){ 0, 0.24f, -0.33f });
     else if (!strcmp(v, "profile")) eye = v3add(c, (t3_vec3){ 0.85f, 0.26f, -0.36f }), at = v3add(c, (t3_vec3){ 0, 0.23f, -0.36f });
+    else if (!strcmp(v, "cover")) eye = v3add(c, (t3_vec3){ 0.55f, 0.1f, -2.1f }), at = v3add(c, (t3_vec3){ 0.08f, 0.5f, 0 }); /* key art: low in front, the cat behind */
+    else if (!strcmp(v, "icon")) eye = v3add(c, (t3_vec3){ 0.18f, 0.32f, -0.95f }), at = v3add(c, (t3_vec3){ 0, 0.27f, -0.36f });
     else if (!strcmp(v, "back")) eye = v3add(c, (t3_vec3){ -0.9f, 0.8f, 1.5f }), at = v3add(c, (t3_vec3){ 0, 0.05f, 0 });
     else eye = v3add(c, (t3_vec3){ -1.1f, 0.55f, -1.5f }), at = v3add(c, (t3_vec3){ 0, 0.05f, 0 });
     G.cam_snap = true;

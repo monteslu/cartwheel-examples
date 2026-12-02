@@ -450,16 +450,17 @@ t3_texture *tex_pug_head(int coat, const float rgb[3], bool black) {
       float de = fminf(sqrtf((x - 0.42f) * (x - 0.42f) + (y - 0.1f) * (y - 0.1f) + (z - 0.86f) * (z - 0.86f)),
                        sqrtf((x + 0.42f) * (x + 0.42f) + (y - 0.1f) * (y - 0.1f) + (z - 0.86f) * (z - 0.86f)));
       float cr0 = pug_crease(x, y, z);
-      float dark = fmaxf(1 - smooth01(0.25f, 0.75f, d0), 0.72f * (1 - smooth01(0.1f, 0.42f, de)));
+      float dark = fmaxf(1 - smooth01(0.2f, 0.62f, d0), 0.72f * (1 - smooth01(0.1f, 0.42f, de)));
       dark *= smooth01(0.0f, 0.35f, z);
       float crown = 0.88f - 0.1f * clamp01(y) * (1 - clamp01(z));
       float n = 0.94f + 0.12f * h01(c, r, 301) * 0.5f + 0.06f * fbm(u, v, 16, 3, 302);
       float k = crown * n * (1 - 0.55f * cr0);
       float cr = rgb[0] * k, cg = rgb[1] * k, cb = rgb[2] * k;
       if (black) cr = 0.15f * crown * n, cg = 0.14f * crown * n, cb = 0.14f * crown * n;
-      float ch = (0.12f + 0.08f * (1 - dark)) * (1 - 0.5f * cr0); /* charcoal, darkest at the nose */
+      float ch = (0.27f + 0.08f * (1 - dark)) * (1 - 0.5f * cr0); /* charcoal, darkest at the nose */
+      if (black) ch = 0.1f * (1 - 0.5f * cr0);
       int i = (r * N + c) * 4;
-      px[i] = b8(mixf(cr, ch, dark)), px[i + 1] = b8(mixf(cg, ch * 0.95f, dark)), px[i + 2] = b8(mixf(cb, ch * 0.95f, dark)), px[i + 3] = 255;
+      px[i] = b8(mixf(cr, ch, dark)), px[i + 1] = b8(mixf(cg, ch * 0.88f, dark)), px[i + 2] = b8(mixf(cb, ch * 0.82f, dark)), px[i + 3] = 255;
     }
   tex_hash = fnv(px, N * N * 4, tex_hash);
   PUG_HEAD[coat] = finish(px, true);

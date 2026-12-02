@@ -48,6 +48,13 @@ enum { TRAIL_FIRE, TRAIL_BUBBLES, TRAIL_RAINBOW, TRAIL_STARS, TRAIL_HEARTS, TRAI
 extern const char *const TRAIL_NAME[TRAIL_KINDS];
 extern const float TEAM_RGB[2][3];
 typedef struct pug_look { int coat, hat, harness, trail; } pug_look;
+/* a pug as drawn: PUG_VIS times its build size (the body pivot, at the ground,
+ * scales it: the feet stay down), so it fills more of its hitbox; the head
+ * pivot's place in the body and the head's own scale */
+#define PUG_VIS 1.12f
+#define PUG_HEAD_Y 0.255f
+#define PUG_HEAD_Z 0.33f
+#define PUG_HEAD_K 1.16f
 typedef struct pug_model {
   t3_object *root;          /* placed by world.c (the sim's pose) */
   t3_object *body;          /* squash and stretch */

@@ -400,7 +400,7 @@ void fx_tick(const sim *s) {
     bool on = u->on && !u->dead && u->boosting;
     if (u->on) {
       t3_vec3 f = pug_fwd(u), up = pug_up(u);
-      t3_vec3 at = v3add(u->p, v3add(v3mul(f, -0.44f), v3mul(up, 0.3f))); /* the nozzles */
+      t3_vec3 at = v3add(u->p, v3add(v3mul(f, -0.48f), v3mul(up, 0.34f))); /* the nozzles (on the pack, PUG_VIS times its build height) */
       cw_node3d_set_position(FX.exhaust[i], at);
       /* the plume blows out behind the pug: point the emitter's -z backwards */
       float yaw = cw_atan2(f.x, f.z), pitch = -cw_asin(cw_clampf(f.y, -1, 1));
