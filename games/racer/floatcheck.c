@@ -466,5 +466,6 @@ static void cmd_floatcheck(int argc, const char **argv, cw_reply *r) {
 }
 
 void floatcheck_debug_init(void) {
+  cw_debug_i32("floatcheck.phase", &J.phase); /* the check's phase: 0 idle, 1-5 at work, 6 done (its report ready: `floatcheck`) */
   cw_debug_command("floatcheck", "floatcheck start [limit_mm] | floatcheck: the report once done (every static prop in the world against what is under it, hovering ones by name); floatcheck lift <name> <mm>: raise those nodes for real (the control)", cmd_floatcheck);
 }

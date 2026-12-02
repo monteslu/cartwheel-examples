@@ -71,7 +71,9 @@ const tool = async (name, args) => {
 };
 const rd = async (n) => { const v = await tool('wasm', { op: 'read', name: n }); return v.values ?? v.value; };
 const cmd = (text) => tool('wasm', { op: 'command', text });
-const step = (frames) => tool('frame', { op: 'step', frames });
+/* ranges, not loops: the frames and the look at the fields named in one request (stopWhen ends the range early) */
+const step = async (frames, fields, stopWhen) => (await tool('frame', { op: 'step', frames, ...(fields ? { fields } : {}), ...(stopWhen ? { stopWhen } : {}) })).fields;
+const shot = (frames, path) => tool('frame', { op: 'stepAndShot', frames, path });
 let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
 
@@ -130,8 +132,8 @@ async function race(map, pre) {
   await cmd(`sw contact ${pre === 'sun_short' ? 0 : 1}`);
   await cmd(`race ${map} 1 1`);
   await cmd('bot 1');
-  let phase = 0;
-  for (let f = 0; f < 1500 && phase !== 2; f += 30) { await step(30); phase = +(await rd('race.phase')); }
+  /* the green: a look at the phase every 30 frames, 1500 frames at most */
+  const phase = (await step(1500, ['race.phase'], { field: 'race.phase', equals: 2, every: 30 }))['race.phase'];
   if (phase !== 2) { console.error(`map ${map}: no race started (phase ${phase})`); await bye(3); }
 }
 /** the player's shadow at each preset on a race built at Very Low: paused at three moments (3, 7 and 11 s past the green),
@@ -147,12 +149,10 @@ async function shadows(backend, map, pre) {
       await cmd(`quality ${q}`);
       await step(12);
       const tag = `${backend}-m${map}-${at}-${q}${pre ? '-' + pre : ''}`;
-      await cmd('kshadow 0 0'); await step(4);
-      await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${tag}-noshadow.png`) });
-      await cmd('kshadow 0 1'); await step(4);
-      await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${tag}.png`) });
-      await cmd('kshadow 0 0'); await step(4);
-      await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${tag}-noshadow2.png`) });
+      /* each switch, then 4 frames and the frame after them shot (one request) */
+      await cmd('kshadow 0 0'); await shot(5, join(OUT, `${tag}-noshadow.png`));
+      await cmd('kshadow 0 1'); await shot(5, join(OUT, `${tag}.png`));
+      await cmd('kshadow 0 0'); await shot(5, join(OUT, `${tag}-noshadow2.png`));
       await cmd('kshadow 0 1');
       const s = shadowPx(join(OUT, `${tag}.png`), join(OUT, `${tag}-noshadow.png`), join(OUT, `${tag}-noshadow2.png`));
       /* the frames of each preset's best moment are kept to look at, the rest go (a frame is several MB) */
@@ -170,9 +170,9 @@ async function shadows(backend, map, pre) {
 async function lap(map, pre) {
   await race(map, pre);
   await cmd('gap reset');
-  let phase = 2;
-  for (let i = 0; i < 600 && phase !== 3; i++) { await step(120); phase = +(await rd('race.phase')); }
-  const fr = await rd('gap.frames'), n = await rd('gap.n'), mx = await rd('gap.max_mm'), at = await rd('gap.at_s');
+  /* the lap: a look at the phase every 120 frames, 72000 frames at most, the counts read at the end, one request */
+  const s = await step(600 * 120, ['race.phase', 'gap.frames', 'gap.n', 'gap.max_mm', 'gap.at_s'], { field: 'race.phase', equals: 3, every: 120 });
+  const phase = s['race.phase'], fr = s['gap.frames'], n = s['gap.n'], mx = s['gap.max_mm'], at = s['gap.at_s'];
   const k = [];
   for (let i = 0; i < 8; i++) if (fr[i]) k.push({ kart: i, frames: fr[i], ...Object.fromEntries(CLASSES.map((c, j) => [c, { n: n[i * 5 + j], max: mx[i * 5 + j], at: at[i * 5 + j] }])) });
   return { done: phase === 3, karts: k };
@@ -182,29 +182,33 @@ async function lap(map, pre) {
 async function hover(backend, map) {
   await race(map, '');
   await cmd('gap reset');
-  let phase = 2;
-  for (let f = 0; phase !== 3 && f < 60 * 240; f += 120) {
-    if (f % 900 === 0 && f <= 2700) for (const q of ['verylow', 'high']) {
-      await cmd(`quality ${q}`); await step(2);
-      await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-m${map}-lap${f / 60}-${q}.png`) });
+  /* the lap, a look at the phase every 120 frames (4 minutes at most), with the frames kept at the lap's start and 30 s
+   * in (the frames of the lap's 120-frame looks that fall on 15 s: 0 and 1800) */
+  let s = { 'race.phase': 2 };
+  const F = ['race.phase', 'gap.run_max', 'gap.run_peak', 'gap.run_s'];
+  for (const [f, span] of [[0, 1800], [1800, 60 * 240 - 1800]]) {
+    if (s['race.phase'] === 3) break;
+    for (const q of ['verylow', 'high']) {
+      await cmd(`quality ${q}`);
+      await shot(3, join(OUT, `${backend}-m${map}-lap${f / 60}-${q}.png`));
     }
-    await step(120);
-    phase = +(await rd('race.phase'));
+    s = await step(span, F, { field: 'race.phase', equals: 3, every: 120 });
   }
-  const run = (await rd('gap.run_max')).map(Number), peak = (await rd('gap.run_peak')).map(Number), at = (await rd('gap.run_s')).map(Number);
+  const phase = s['race.phase'], run = s['gap.run_max'].map(Number), peak = s['gap.run_peak'].map(Number), at = s['gap.run_s'].map(Number);
   const w = run.reduce((m, v, i) => (v > run[m] ? i : m), 0);
   return { done: phase === 3, player: { run: run[0], peak: peak[0], at: at[0] }, worst: { kart: w, run: run[w], peak: peak[w], at: at[w] } };
 }
 /** floatcheck on the map now up; each hovering group looked at from 6 m off, level with it */
 async function floats(backend, tag) {
   await cmd('floatcheck start 50');
-  let r = { done: false };
-  for (let f = 0; f < 20000 && !r.done; f += 20) { await step(20); r = (await cmd('floatcheck')).reply; } /* a slice of the check a frame */
+  /* a slice of the check a frame: a look at its phase (floatcheck.phase, 6 = done) every 20 frames, 20000 at most, then the report */
+  await step(20000, null, { field: 'floatcheck.phase', equals: 6, every: 20 });
+  const r = (await cmd('floatcheck')).reply;
   if (!r.done || r.error) { console.error(`floatcheck on ${tag}: ${JSON.stringify(r)}`); await bye(3); }
   for (const [k, g] of (r.groups || []).filter((g) => g.near > 0).slice(0, 8).entries()) {
     const [x, y, z] = g.near_at;
-    await cmd(`eye ${x + 6} ${y + 1.5} ${z + 2} ${x} ${y} ${z}`); await step(3);
-    await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-float${k}.png`) });
+    await cmd(`eye ${x + 6} ${y + 1.5} ${z + 2} ${x} ${y} ${z}`);
+    await shot(4, join(OUT, `${backend}-${tag}-float${k}.png`));
   }
   await cmd('eye');
   return r;
@@ -245,7 +249,8 @@ for (const backend of BACKENDS) {
     }
     for (const a of ARENAS) {
       await cmd(`battle ${a} 1 60`);
-      for (let f = 0; f < 900 && +(await rd('race.phase')) < 1; f += 30) await step(30);
+      /* the round's start: a look at the phase every 30 frames, 900 frames at most */
+      if (+(await rd('race.phase')) < 1) await step(900, null, { field: 'race.phase', atLeast: 1, every: 30 });
       await step(60);
       const r = await floats(backend, `a${a}`);
       console.log(`     arena ${a} float report: `, `${r.checked} props checked, ${r.near} a little above the ground within 25 m of the road${r.groups.filter((g) => g.near).map((g) => ` ${g.name} x${g.near} (worst ${g.near_mm} mm at ${g.near_at.join(',')})`).join(';')}; elsewhere ${r.hover - r.near} parts held off the ground (beams, signs, lamps on poles) and ${r.aloft} hung or flying`);
