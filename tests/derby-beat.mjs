@@ -38,10 +38,12 @@ async function run(backend, pre) {
   await step(240);
   if (pre) await tool('wasm', { op: 'command', text: pre });
   for (let n = 0; n < 10 && +(await rd('game.state')) !== 1; n++) { await hold(4, { south: true }); await hold(20, {}); }
-  for (let f = 0; f < 600 && +(await rd('bout.phase')) !== 1; f += 10) await step(10);
+  /* ranges, not loops: the flag, looked for every 10 frames for at most 600 (one read, then one step romdev stops at it) */
+  if (+(await rd('bout.phase')) !== 1) await tool('frame', { op: 'step', frames: 600, stopWhen: { field: 'bout.phase', equals: 1, every: 10 } });
   await pads({ r: true });
-  let hit = 0;
-  for (let f = 0; f < 300 && !hit; f += 6) { await step(6); hit = +(await rd('count.max_hit')) / 100; } // (the field is hundredths)
+  /* the gas into the door: the first hit, looked for every 6 frames for at most 300, in one step */
+  const s = await tool('frame', { op: 'step', frames: 300, stopWhen: { field: 'count.max_hit', atLeast: Number.MIN_VALUE, every: 6 }, fields: ['count.max_hit'] });
+  const hit = +s.fields['count.max_hit'] / 100; // (the field is hundredths)
   await step(30);
   await pads({});
   const r = { maxHit: hit, beats: +(await rd('beat.count')), held: +(await rd('beat.held')), rumbles: +(await rd('count.rumbles')), rumble: await rd('cw.rumble') };
