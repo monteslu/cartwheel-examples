@@ -5,9 +5,10 @@
 // shake is a spike there). Two legs on every map:
 //   put   each of the map's jumps on its own: the kart put on the road 60 m before the take-off at 30 m/s, the gas held
 //         and the steering assist on, one call for the whole run; frames from the race camera before, during and after
-//         the first jump of each map are kept to look at (out/racer-jump-camera)
-//   lap   one lap as a player drives it, the gas held and the steering assist on, the lap in ranges of 300 frames:
-//         every jump on the way
+//         the first jump of each map are kept to look at (out/racer-jump-camera, <tag>-<frame>.png: 50 about at the
+//         lip, 90 the rise, 130 the top, 170 the fall, 220 after)
+//   lap   one lap as a player drives it, the gas held and the steering assist on, the lap one request looking at the
+//         race's phase every 300 frames: every jump on the way
 //   fall  (the orbit, map 7) the kart put off the side of the road into space: the camera still holds where the fall
 //         began and watches it drop away (jcam.fall_held, the hold a fall keeps), so a fall still never tumbles the view
 // Over every jump flown (not one that ended in a respawn) the kart stays in the framing band: its middle within
@@ -31,16 +32,13 @@ const MAPS = arg('--maps', '0,1,2,3,4,5,6,7').split(',').map(Number);
 const LEGS = arg('--legs', 'put,lap,fall,control').split(',');
 const NDC_X = 0.5, NDC_Y_LO = -0.8, NDC_Y_HI = 0.3, DIST_LO = 3, DIST_HI = 12, ACC_MAX = 250;
 mkdirSync(OUT, { recursive: true });
-let requests = 0;
 // every exit tears this session's romdev host down, a failed run too: a host left loaded holds the server's memory
 const bye = async (code) => {
   try { await post('host', '{"op":"shutdown"}'); } catch {}
-  console.log(`romdev requests: ${requests}`);
   process.exit(code);
 };
 // (node:http, not fetch: fetch gives up on a reply that takes five minutes, and loading the cart on a busy GPU can)
 const post = (name, body) => new Promise((ok, no) => {
-  requests++;
   const q = request(`${ROMDEV_URL}/tool/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-romdev-session': SESSION, 'x-romdev-agent': AGENT } }, (res) => {
     let t = '';
     res.setEncoding('utf8');
@@ -58,25 +56,24 @@ const tool = async (name, args) => {
   if (r.status !== 200 || j?.error) { console.error(`romdev ${name}: ${r.text.slice(0, 400)}`); await bye(3); }
   return j;
 };
-const rd = async (n) => { const v = await tool('wasm', { op: 'read', name: n }); return v.values ?? v.value; };
-/** every debug field in one read */
-const state = async () => Object.fromEntries((await tool('wasm', { op: 'debugState' })).fields.map((f) => [f.name, f.values ?? f.value]));
+/** the jcam.* fields every record reads */
+const JCAM = ['jcam.done', 'jcam.s', 'jcam.frames', 'jcam.air', 'jcam.held', 'jcam.fell', 'jcam.speed', 'jcam.ndc', 'jcam.dist', 'jcam.acc', 'jcam.acc_at', 'jcam.kacc', 'jcam.lift'];
 const cmd = (text) => tool('wasm', { op: 'command', text });
-const step = (frames) => tool('frame', { op: 'step', frames });
-const shot = (frames, path) => tool('frame', { op: 'stepAndShot', frames, path });
+/* ranges, not loops: the frames and the look at the fields named in one request (stopWhen ends the range early) */
+const step = async (frames, fields, stopWhen) => (await tool('frame', { op: 'step', frames, ...(fields ? { fields } : {}), ...(stopWhen ? { stopWhen } : {}) })).fields;
 const gas = (on) => tool('input', { op: 'set', ports: [on ? { south: true } : {}, {}] });
 let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
 
-async function race(map, hold) {
+/** a race with the gas held 30 frames past the green; returns the fields named, read then */
+async function race(map, hold, fields) {
   await gas(false);
   await cmd(`sw jump_hold ${hold ? 1 : 0}`);
   await cmd(`race ${map} 1 1 0 1`); /* one human, one lap, the first class, the steering assist on */
-  let phase = 0;
-  for (let f = 0; f < 1500 && phase !== 2; f += 30) { await step(30); phase = +(await rd('race.phase')); }
+  /* the green: a look at the phase every 30 frames, 1500 frames at most */
+  const phase = (await step(1500, ['race.phase'], { field: 'race.phase', equals: 2, every: 30 }))['race.phase'];
   if (phase !== 2) { console.error(`map ${map}: no race started (phase ${phase})`); await bye(3); }
-  await gas(true);
-  await step(30);
+  return (await tool('input', { op: 'sequence', steps: [{ input: { ports: [{ south: true }, {}] }, frames: 30 }], ...(fields ? { fields } : {}) })).fields;
 }
 /** the records since `jcam reset` */
 function records(s) {
@@ -93,24 +90,21 @@ const desc = (r) => `s ${r.s} m at ${r.speed} m/s, ${r.air} ticks in the air, ${
 
 /** each jump of the map from 60 m before its take-off; frames of the first one */
 async function puts(backend, map, hold) {
-  await race(map, hold);
-  const s = await state();
+  const s = await race(map, hold, ['jumps.n', 'jumps.s0']);
   const jumps = s['jumps.s0'].slice(0, +s['jumps.n']);
   const recs = [];
   for (const [g, s0] of jumps.entries()) {
     await cmd(`put ${s0 - 60} 30`);
     await step(10);
     await cmd('jcam reset');
+    let r;
     if (g === 0) {
+      /* 280 frames, the pad as it is (the gas held), frames at 50 (about at the lip), 90 (the rise), 130 (the top),
+       * 170 (the fall) and 220 (after): one request */
       const tag = `${backend}-m${map}${hold ? '-jump_hold' : ''}`;
-      await shot(50, join(OUT, `${tag}-1before.png`)); /* about at the lip */
-      await shot(40, join(OUT, `${tag}-2rise.png`));
-      await shot(40, join(OUT, `${tag}-3top.png`));
-      await shot(40, join(OUT, `${tag}-4fall.png`));
-      await shot(50, join(OUT, `${tag}-5after.png`));
-      await step(60);
-    } else await step(280);
-    const r = records(await state());
+      const p = await tool('input', { op: 'policy', script: '() => ({})', fields: JCAM, every: 280, maxFrames: 280, release: false, shots: { dir: OUT, prefix: tag, at: [50, 90, 130, 170, 220] } });
+      r = records(p.fields);
+    } else r = records(await step(280, JCAM));
     if (!r.length) recs.push({ s: s0, none: true });
     else recs.push(r[0]);
   }
@@ -120,10 +114,9 @@ async function puts(backend, map, hold) {
 async function lap(map) {
   await race(map, false);
   await cmd('jcam reset');
-  let phase = 2;
-  for (let f = 0; f < 60 * 240 && phase !== 3; f += 300) { await step(300); phase = +(await rd('race.phase')); }
-  const s = await state();
-  return { done: phase === 3, jumps: +s['jumps.n'], recs: records(s), road: +s['jcam.acc_road'] };
+  /* the lap: a look at the phase every 300 frames, 4 minutes at most */
+  const s = await step(60 * 240, ['race.phase', 'jumps.n', 'jcam.acc_road', ...JCAM], { field: 'race.phase', equals: 3, every: 300 });
+  return { done: s['race.phase'] === 3, jumps: +s['jumps.n'], recs: records(s), road: +s['jcam.acc_road'] };
 }
 
 for (const backend of BACKENDS) {
@@ -151,8 +144,7 @@ for (const backend of BACKENDS) {
       await race(map, false);
       await cmd('jcam reset');
       await cmd('put 300 30 16'); /* 16 m right of the centre line: off the road, over nothing */
-      await step(150);
-      const s = await state();
+      const s = await step(150, ['jcam.fall_held', 'karts.falls']);
       check(`map ${map}: a fall off the side still holds the camera where it began`, +s['jcam.fall_held'] >= 20, `held ${s['jcam.fall_held']} frames, ${s['karts.falls'][0]} falls`);
     }
     if (LEGS.includes('control')) {
