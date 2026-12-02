@@ -6,8 +6,8 @@
  *             damage from contact impulses, deterministic); ai.c the CPU
  *             drivers. Last car running wins.
  *   input     gamepad first (right trigger or shoulder throttle, left brake / reverse, stick steer,
- *             south handbrake, east horn, north look back), the keyboard (W S A D or
- *             the arrows, Space handbrake, H horn, C look back), the mouse
+ *             south handbrake, east horn, north look back), the keyboard through the
+ *             host (every host maps it to pad 1; the game binds no keys), the mouse
  *             and taps for the menus, and on-screen controls on touch
  *             screens from the first frame (a steering stick on the left,
  *             GAS / BRAKE / HANDBRAKE on the right)
@@ -311,8 +311,8 @@ static void engines_tick(void) {
  * publishes it (0 mouse, 1 pad, 2 keys, 3 touch). */
 static cw_prompt_device p1_device = CW_PROMPT_PAD;
 static int32_t input_mode = 1;
-/* a pad or the keyboard reads glyphs; the mouse and touch click or tap what they see */
-static bool glyphs(void) { return p1_device == CW_PROMPT_PAD || p1_device == CW_PROMPT_KEYBOARD; }
+/* a pad (the keyboard is pad 1 through the host) reads glyphs; the mouse and touch click or tap what they see */
+static bool glyphs(void) { return p1_device == CW_PROMPT_PAD; }
 static bool on_touch(void) { return p1_device == CW_PROMPT_TOUCH; }
 /* the one switch for the game's own on-screen touch controls (a host that
  * draws its own overlay, wasmcart's doctrine, would turn this off) */
@@ -344,8 +344,13 @@ static void read_device(void) {
     if (hold != held) cw_prompt_force_device(0, hold ? CW_PROMPT_TOUCH : CW_PROMPT_NONE);
     held = hold;
   }
+  /* the game binds no keys: a raw key a host passes outside its keymap draws as the pad (only this game's own
+   * forcing is undone each frame, so a test's forced device stands) */
+  static bool as_pad;
+  if (as_pad) cw_prompt_force_device(0, CW_PROMPT_NONE), as_pad = false;
   p1_device = cw_prompt_device_of(0);
-  input_mode = p1_device == CW_PROMPT_PAD ? 1 : p1_device == CW_PROMPT_KEYBOARD ? 2 : p1_device == CW_PROMPT_TOUCH ? 3 : 0;
+  if (p1_device == CW_PROMPT_KEYBOARD) cw_prompt_force_device(0, p1_device = CW_PROMPT_PAD), as_pad = true;
+  input_mode = p1_device == CW_PROMPT_PAD ? 1 : p1_device == CW_PROMPT_TOUCH ? 3 : 0;
 }
 static cw_vec2 mouse_canvas(void) {
   const cw_raw_input *in = cw_input_raw();
@@ -724,7 +729,7 @@ static void enter_title(void) {
 
 static int pending_bout = -1;
 /* bind <action> <bindings>: replace an action's bindings (cartwheel/input.h
- * binding text, "pad:north, key:v"), as a player rebinding a control would;
+ * binding text, "pad:north, pad:west"), as a player rebinding a control would;
  * every prompt shows the new binding from that frame (tests of the prompts) */
 static void cmd_bind(int argc, const char **argv, cw_reply *r) {
   if (argc < 3) {

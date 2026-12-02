@@ -1262,7 +1262,7 @@ static void draw_join(float W, float H, float s) {
   cr.x += shake;
   draw_button(cr, can ? "CONTINUE" : "WAITING FOR PLAYER 2", can, can, s, clamp01((float)U.mt / 20.0f));
   char b[128];
-  snprintf(b, sizeof b, "%d player%s. Player 1 uses the keyboard or the first pad; the rest need a pad each.", n, n == 1 ? "" : "s");
+  snprintf(b, sizeof b, "%d player%s. Each player needs a pad.", n, n == 1 ? "" : "s");
   tx_fit(U.f_small, b, W * 0.5f, H - 78 * s, 18 * s, W * 0.92f, alpha(CREAM, 0.85f), CW_ALIGN_CENTER);
   draw_option_row_fwd(join_mode_rect(W, H), "MODE", U.gmode == RM_CUP ? "CUP" : U.gmode == RM_BATTLE ? "BATTLE" : "RACE", false, s, clamp01((float)U.mt / 20.0f));
   cw_rect br = back_button_rect(W, H);

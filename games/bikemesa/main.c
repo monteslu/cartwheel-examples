@@ -9,8 +9,9 @@
  *   input     gamepad first, nothing past a d-pad, four face buttons, Start
  *             and Back needed (south pedal, east brake / back-pedal, west hop,
  *             left / right lean, north + a direction poses, Back checkpoint,
- *             Start pause; assets/input.cfg), keyboard (Z X C, arrows, A S D,
- *             R, Esc), on-screen touch
+ *             Start pause; assets/input.cfg), the keyboard through the host
+ *             (every wasmcart host maps it to pad 0 with its keymap: the game
+ *             binds and names no keys), on-screen touch
  *             controls from the first frame on phones (a floating lean stick;
  *             PEDAL / BRAKE / HOP and the three held poses in an arc for the
  *             right thumb; RESET and pause apart at the top; a buzz on each
@@ -288,10 +289,11 @@ static void music_play(const char *name) {
 /* P1's device, as the engine's prompts see it (cartwheel/prompt.h): it picks
  * the prompts and whether the touch controls show. Asked once a frame in
  * update (prompts are presentation, never the fixed tick) and kept here for
- * the touch buzz and the debug field input.mode (0 mouse, 1 pad, 2 keyboard,
- * 3 touch). A line whose actions differ between pad and keyboard asks the
- * engine again when it draws: the device can change between update and draw,
- * and a keyboard-only action drawn for a pad shows nothing. */
+ * the touch buzz and the debug field input.mode (0 mouse, 1 pad, 3 touch).
+ * The game binds no keys: the host maps the keyboard to pad 0, so a keyboard
+ * player reads the pad's glyphs. A raw key a host still passes (one outside
+ * its keymap) or the mouse in a ride would leave the engine on a device with
+ * no bindings, so those draw as the pad. */
 static cw_prompt_device p1_device = CW_PROMPT_MOUSE;
 static int32_t input_mode;
 static uint32_t prev_mouse_buttons;
@@ -316,14 +318,21 @@ static void read_device(void) {
     if (hold != held) cw_prompt_force_device(0, hold ? CW_PROMPT_TOUCH : CW_PROMPT_NONE);
     held = hold;
   }
-  p1_device = cw_prompt_device_of(0);
-  input_mode = p1_device == CW_PROMPT_PAD ? 1 : p1_device == CW_PROMPT_KEYBOARD ? 2 : p1_device == CW_PROMPT_TOUCH ? 3 : 0;
+  /* the keyboard (a raw key outside a host's keymap) and the mouse in a ride draw as the pad: only this game's own
+   * forcing is undone each frame, so a test's forced device stands */
+  static bool as_pad;
+  if (as_pad) cw_prompt_force_device(0, CW_PROMPT_NONE), as_pad = false;
+  cw_prompt_device d = cw_prompt_device_of(0);
+  bool riding = G.state == GS_RIDE || G.state == GS_COUNT;
+  if (d == CW_PROMPT_KEYBOARD || (d == CW_PROMPT_MOUSE && riding)) cw_prompt_force_device(0, d = CW_PROMPT_PAD), as_pad = true;
+  p1_device = d;
+  input_mode = p1_device == CW_PROMPT_PAD ? 1 : p1_device == CW_PROMPT_TOUCH ? 3 : 0;
 }
 static bool on_touch(void) { return p1_device == CW_PROMPT_TOUCH; }
-/* a player on a pad or the keyboard reads glyphs; the mouse and touch click or tap what they see */
+/* a player on a pad (the keyboard is pad 0) reads glyphs; the mouse and touch click or tap what they see */
 static bool shows_glyphs(int player) {
   cw_prompt_device d = player == 0 ? p1_device : cw_prompt_device_of(player);
-  return d == CW_PROMPT_PAD || d == CW_PROMPT_KEYBOARD;
+  return d == CW_PROMPT_PAD;
 }
 
 static cw_vec2 mouse_canvas(void) {
@@ -1087,7 +1096,7 @@ static void cmd_chocolate(int argc,const char **argv,cw_reply *r) {
   cw_reply_printf(r,"{\"decals\":%d,\"mesh_decals\":%d,\"triangles\":%d,\"pieces\":%d}",st.decals,st.mesh_decals,st.mesh_triangles,st.mesh_pieces);
 }
 /* bind <action> <bindings>: replace an action's bindings (cartwheel/input.h
- * binding text, "pad:north, key:v"), as a player rebinding a control would;
+ * binding text, "pad:north, pad:west"), as a player rebinding a control would;
  * every prompt shows the new binding from that frame (tests of the prompts) */
 static void cmd_bind(int argc, const char **argv, cw_reply *r) {
   if (argc < 3) {
@@ -1660,7 +1669,7 @@ static void init(void *u) {
   G.a_pose = cw_action_find("pose");
   G.a_pose_hands = cw_action_find("pose_hands");
   G.a_pose_feet = cw_action_find("pose_feet");
-  G.a_pose_super = cw_action_find("pose_superman");
+  G.a_pose_super = cw_action_add("pose_superman", 0.5f); /* no pad binding: north + up, both shoulders, or its touch button */
   G.a_up = cw_action_find("dir_up");
   G.a_down = cw_action_find("dir_down");
   G.a_pause = cw_action_find("pause");
@@ -1812,8 +1821,8 @@ static bike_input autopilot(void) {
 static float act(cw_action a) { return cw_action_strength(PL, a); }
 
 /* the pose held: north + a direction pressed picks it (left no-hands, right
- * no-feet, up superman) and it holds while north does; the shoulders, one or both and the
- * keys A / S / D pick and hold it directly */
+ * no-feet, up superman) and it holds while north does; the shoulders, one or
+ * both (and the touch pose buttons), pick and hold it directly */
 static int pose_held_p[MAX_RIDERS];
 #define pose_held pose_held_p[PL]
 static int read_pose(void) {
@@ -2803,10 +2812,9 @@ static void fmt_time(char *out, size_t n, int ticks) {
   snprintf(out, n, "%d:%02d.%02d", cs / 6000, cs / 100 % 60, cs % 100);
 }
 
-/* P1's prompt line for the screen. A pad or a keyboard shows its glyphs
- * (the engine draws each action's binding on that device); the mouse and
- * touch say what to click or tap. The keyboard's poses are three keys, a
- * pad's one held button and a direction, so riding has a line for each. */
+/* P1's prompt line for the screen. A pad (and the keyboard, which the host
+ * maps to pad 0) shows its glyphs; the mouse and touch say what to click or
+ * tap. */
 static const char *prompt(void) {
   bool glyphs = shows_glyphs(0), touch = on_touch();
   if (G.state == GS_TITLE) return glyphs ? "press {m_ok} to ride" : touch ? "tap to ride" : "click to ride";
@@ -2818,9 +2826,7 @@ static const char *prompt(void) {
                   : "click a track or change bike";
   if ((G.state == GS_RIDE || G.state == GS_COUNT) && !G.paused) {
     if (touch) return "";
-    return cw_prompt_device_of(0) == CW_PROMPT_PAD
-             ? "{pedal} pedal  {brake} brake  {lean_back|lean_fwd} lean  {hop} hop  {pose} + a direction: pose  {reset} checkpoint"
-             : "{pedal} pedal  {brake} brake  {lean_back|lean_fwd} lean  {hop} hop  {pose_hands} {pose_feet} {pose_superman} poses  {reset} checkpoint";
+    return "{pedal} pedal  {brake} brake  {lean_back|lean_fwd} lean  {hop} hop  {pose} + a direction: pose  {reset} checkpoint";
   }
   return "";
 }
@@ -2832,12 +2838,9 @@ static float controls_card(float x, float y, float w, float s, bool draw) {
   if (on_touch()) {
     a = "left thumb: drag left / right to lean, up / down to change lane";
     b = "right thumb: PEDAL   BRAKE (stopped: back-pedal)   HOP   hold a pose";
-  } else if (cw_prompt_device_of(0) == CW_PROMPT_PAD) {
-    a = "{pedal} pedal   {brake} brake / back-pedal   {hop} hop   {lean_back|lean_fwd} lean, flip   {dir_up|dir_down} lane";
-    b = "hold {pose} + a direction, or {pose_hands} {pose_feet} or both: the poses   {reset} checkpoint";
   } else {
     a = "{pedal} pedal   {brake} brake / back-pedal   {hop} hop   {lean_back|lean_fwd} lean, flip   {dir_up|dir_down} lane";
-    b = "hold {pose_hands} no-hander   {pose_feet} no-footer   {pose_superman} superman   {reset} checkpoint   {pause} pause";
+    b = "hold {pose} + a direction, or {pose_hands} {pose_feet} or both: the poses   {reset} checkpoint";
   }
   float ha = pblock(a, 0, 0, 0, 16 * s, rgba(1, 1, 1, 1), w - 20 * s, false, NULL);
   float hb = pblock(b, 0, 0, 0, 16 * s, rgba(1, 1, 1, 1), w - 20 * s, false, NULL);

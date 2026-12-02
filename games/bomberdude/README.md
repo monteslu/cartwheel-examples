@@ -8,13 +8,16 @@ in `world.c`, `models.c`, `fx.c`, `scenery.c` and `textures.c`, and the app
 
 ## Controls
 
-| | keyboard | gamepad |
-|---|---|---|
-| move | WASD or the arrows | stick or d-pad |
-| drop a bomb | Space, Z or Enter | A |
-| action: set off a remote bomb, stop a kicked one, throw with the glove | X, E or Shift | B or X |
-| pause | Esc or P | START |
-| menus | arrows / WASD, Enter or Space to choose, Esc to go back | stick / d-pad, A to choose, B to go back |
+| | gamepad |
+|---|---|
+| move | stick or d-pad |
+| drop a bomb | south |
+| action: set off a remote bomb, stop a kicked one, throw with the glove | east or west |
+| pause | Start |
+| menus | stick / d-pad, south to choose, east to go back |
+
+The game binds no keys: on a keyboard, the host maps the keys to pad 1 with its
+keymap (the same on every wasmcart host), and the prompts show the pad's buttons.
 
 Touch (phones, tablets): a tap is a click in every menu (QUICK BATTLE is one
 tap). In a round, a floating stick for the left thumb (it centres where the
@@ -26,21 +29,18 @@ before anything is pressed. The game's own controls sit behind one switch
 (`BOMBERDUDE_TOUCH_CONTROLS=0`, or the debug request `touch_controls 0`) for hosts
 that draw their own overlay.
 
-Players 1-4 are pads 1-4; player 1 is always you and also has the keyboard.
-On the players screen, Enter / Space / A always goes on; up / down picks a
-player card, left / right on P2-P4 picks who plays it (CPU Normal, CPU Hard,
-off, a pad player, the arrows, CPU Easy), X / E (pad X / Y) picks a critter,
-and pads 2-4 press A to join. A second player on the same keyboard is the
-"Player (arrows)" choice: the arrows, Enter and Right Shift are then theirs,
-and player 1 keeps WASD, Space and E. The mouse works every menu (click a
-button, a card or an arena); it does not move the critters.
+Players 1-4 are pads 1-4; player 1 is always you. On the players screen,
+south always goes on; up / down picks a player card, left / right on P2-P4
+picks who plays it (CPU Normal, CPU Hard, off, a pad player, CPU Easy), west
+or north picks a critter, and pads 2-4 press south to join. The mouse works
+every menu (click a button, a card or an arena); it does not move the critters.
 
-From the title, QUICK BATTLE (selected already: one press of Enter, Space or
-A) is a round straight away: you and three CPUs on Clover Commons.
+From the title, QUICK BATTLE (selected already: one press of south) is a
+round straight away: you and three CPUs on Clover Commons.
 
 ## How the controls behave
 
-- Movement starts and stops on the tick a key goes down or up (no ramp, no
+- Movement starts and stops on the tick a button goes down or up (no ramp, no
   slide; ice slides on purpose). Up is always toward the top of the screen:
   the camera never turns.
 - Cornering forgives: pressing into a wall while leaning toward an opening
@@ -48,7 +48,7 @@ A) is a round straight away: you and three CPUs on Clover Commons.
   its centre line.
 - With two directions held, the one pressed last goes first; when it cannot
   move, the other takes over, so you never stall against a wall.
-- A bomb drops on the tile you are mostly on, on the tick the key goes down.
+- A bomb drops on the tile you are mostly on, on the tick the button goes down.
   A press up to 8 ticks early (still standing on your last bomb) drops as
   soon as it can. You can always walk off your own bomb, never back onto it.
 - The title, the players screen and the pause menu show the controls for the

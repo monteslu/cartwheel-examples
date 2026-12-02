@@ -7,9 +7,9 @@
  *             before is beaten) -> rounds against the stage's CPU rivals
  *             (first to two wins) -> result
  *   rules     sim.c (integer, deterministic); ai.c the CPU rivals
- *   input     mouse, gamepad and keyboard all first class. Players 1-4 are
- *             pads 1-4; player 1 also has WASD / Space / E, a second
- *             keyboard player the arrows / Enter / Right Shift; the mouse
+ *   input     mouse, gamepad and touch first class. Players 1-4 are
+ *             pads 1-4; the host maps the keyboard to pad 1 with its own
+ *             keymap (the game binds and names no keys); the mouse
  *             walks player 1 to a clicked tile (left button), drops a bomb
  *             (right) and works every menu. Prompts follow the device used
  *             last.
@@ -71,7 +71,7 @@ static cw_node_type arena_type = { .name = "Arena", .parent = "Node3D", .data_si
 typedef enum { GS_TITLE, GS_PLAYERS, GS_ARENA, GS_INTRO, GS_PLAY, GS_ROUND_END, GS_PODIUM, GS_PAUSE } game_state;
 enum { MODE_BATTLE, MODE_ADVENTURE };
 enum { SLOT_OFF, SLOT_HUMAN, SLOT_KEYS2, SLOT_CPU_EASY, SLOT_CPU_NORMAL, SLOT_CPU_HARD, SLOT_KINDS };
-static const char *const SLOT_NAME[SLOT_KINDS] = { "Off", "Player", "Player (arrows)", "CPU Easy", "CPU Normal", "CPU Hard" };
+static const char *const SLOT_NAME[SLOT_KINDS] = { "Off", "Player", "Player", "CPU Easy", "CPU Normal", "CPU Hard" };
 
 typedef enum {
   SFX_FUSE, SFX_BOOM, SFX_BOOM_BIG, SFX_CRATE, SFX_PICK, SFX_POP, SFX_KO, SFX_KICK, SFX_TELE, SFX_VENT, SFX_CANNON, SFX_THUD,
@@ -123,7 +123,6 @@ static struct {
   struct { int x, y, kind, who, age; } pops[16];
   int npops;
   cw_action a_left, a_right, a_up, a_down, a_bomb, a_act, a_start, a_cancel, a_pause, a_pick, a_settings;
-  cw_action k2_left, k2_right, k2_up, k2_down, k2_bomb, k2_act;
   /* dev aids, read once at start */
   bool cam_close;           /* BOMBERDUDE_CAM_CLOSE: the camera close on player 1 */
   int32_t revenge;          /* Battle: knocked-out players ride the rim (on unless BOMBERDUDE_REVENGE=0 or the revenge request) */
@@ -226,8 +225,8 @@ static void audio_init(void) {
  * tick); input.mode publishes it (0 mouse, 1 pad, 2 keys, 3 touch). */
 static cw_prompt_device p1_device = CW_PROMPT_PAD;
 static int32_t input_mode = 1; /* debug field input.mode: 0 mouse, 1 pad, 2 keys, 3 touch */
-/* a pad or the keyboard reads glyphs; the mouse and touch click or tap what they see */
-#define GLYPHS (p1_device == CW_PROMPT_PAD || p1_device == CW_PROMPT_KEYBOARD)
+/* a pad (the keyboard is pad 1 through the host) reads glyphs; the mouse and touch click or tap what they see */
+#define GLYPHS (p1_device == CW_PROMPT_PAD)
 #define ON_TOUCH (p1_device == CW_PROMPT_TOUCH)
 /* the pointer drives the menus: P1 clicks or taps (now, or as the device in use), or the mouse just moved */
 #define POINTER (!GLYPHS || mouse_moved || pointer_now)
@@ -265,8 +264,13 @@ static void read_device(void) {
     if (hold != held) cw_prompt_force_device(0, hold ? CW_PROMPT_TOUCH : CW_PROMPT_NONE);
     held = hold;
   }
+  /* the game binds no keys: a raw key a host passes outside its keymap draws as the pad (only this game's own
+   * forcing is undone each frame, so a test's forced device stands) */
+  static bool as_pad;
+  if (as_pad) cw_prompt_force_device(0, CW_PROMPT_NONE), as_pad = false;
   p1_device = cw_prompt_device_of(0);
-  input_mode = p1_device == CW_PROMPT_PAD ? 1 : p1_device == CW_PROMPT_KEYBOARD ? 2 : p1_device == CW_PROMPT_TOUCH ? 3 : 0;
+  if (p1_device == CW_PROMPT_KEYBOARD) cw_prompt_force_device(0, p1_device = CW_PROMPT_PAD), as_pad = true;
+  input_mode = p1_device == CW_PROMPT_PAD ? 1 : p1_device == CW_PROMPT_TOUCH ? 3 : 0;
 }
 
 /* ── on-screen touch controls (logical window coordinates) ──────────
@@ -309,16 +313,16 @@ static cw_vec2 mouse_canvas(void) {
   return cw_r2d_window_to_canvas(cw_v2(in->mouse_x, in->mouse_y));
 }
 
-/* menu input: any pad, the keys */
-static bool any_pressed(cw_action a, cw_action b) {
+/* menu input: any pad */
+static bool any_pressed(cw_action a) {
   for (int p = 0; p < MAXP; p++)
     if (cw_action_just_pressed(p, a)) return true;
-  return b >= 0 && cw_action_just_pressed(0, b);
+  return false;
 }
-static bool m_confirm(void) { return any_pressed(G.a_bomb, G.k2_bomb) || any_pressed(G.a_start, -1); }
-static bool m_back(void) { return any_pressed(G.a_cancel, -1); }
-static int m_dx(void) { return (any_pressed(G.a_right, G.k2_right) ? 1 : 0) - (any_pressed(G.a_left, G.k2_left) ? 1 : 0); }
-static int m_dy(void) { return (any_pressed(G.a_down, G.k2_down) ? 1 : 0) - (any_pressed(G.a_up, G.k2_up) ? 1 : 0); }
+static bool m_confirm(void) { return any_pressed(G.a_bomb) || any_pressed(G.a_start); }
+static bool m_back(void) { return any_pressed(G.a_cancel); }
+static int m_dx(void) { return (any_pressed(G.a_right) ? 1 : 0) - (any_pressed(G.a_left) ? 1 : 0); }
+static int m_dy(void) { return (any_pressed(G.a_down) ? 1 : 0) - (any_pressed(G.a_up) ? 1 : 0); }
 
 /* ── save data ──────────────────────────────────────────────────────── */
 
@@ -622,7 +626,7 @@ static void cmd_revenge(int argc, const char **argv, cw_reply *r) {
   cw_reply_printf(r, "{\"revenge\":%d}", G.revenge);
 }
 /* bind <action> <bindings>: replace an action's bindings (cartwheel/input.h
- * binding text, "pad:north, key:v"), as a player rebinding a control would;
+ * binding text, "pad:north, pad:west"), as a player rebinding a control would;
  * every prompt shows the new binding from that frame (tests of the prompts) */
 static void cmd_bind(int argc, const char **argv, cw_reply *r) {
   if (argc < 3) {
@@ -696,12 +700,6 @@ static void init(void *u) {
   G.a_pick = cw_action_find("pick");
   G.a_settings = cw_action_find("settings");
   touch_layout();
-  G.k2_left = cw_action_find("k2_left");
-  G.k2_right = cw_action_find("k2_right");
-  G.k2_up = cw_action_find("k2_up");
-  G.k2_down = cw_action_find("k2_down");
-  G.k2_bomb = cw_action_find("k2_bomb");
-  G.k2_act = cw_action_find("k2_act");
   audio_init();
   /* a 10 px distance range at the 48 px bake: room for the HUD's outlines
    * (up to 0.15 of the size on small text) and the title's glow */
@@ -830,33 +828,11 @@ static uint8_t vec_bits(cw_vec2 v) {
   return in;
 }
 
-/* the second keyboard player (arrows): only when one joined on the players screen */
-static int keys2_slot(void) {
-  for (int i = 1; i < MAXP; i++)
-    if (G.slot[i] == SLOT_KEYS2) return i;
-  return -1;
-}
-
-
 static uint8_t human_input(int i) {
-  int k2 = keys2_slot();
   uint8_t in = 0;
-  if (i == k2) {
-    in |= vec_bits(cw_input_vector(0, G.k2_left, G.k2_right, G.k2_up, G.k2_down, CW_DEADZONE_SCALED_RADIAL, 0.3f));
-    if (cw_action_pressed(0, G.k2_bomb)) in |= IN_BOMB;
-    if (cw_action_pressed(0, G.k2_act)) in |= IN_ACT;
-    return in;
-  }
   in |= vec_bits(cw_input_vector(i, G.a_left, G.a_right, G.a_up, G.a_down, CW_DEADZONE_SCALED_RADIAL, 0.3f));
   if (cw_action_pressed(i, G.a_bomb)) in |= IN_BOMB;
   if (cw_action_pressed(i, G.a_act)) in |= IN_ACT;
-  if (i == 0) {
-    if (k2 < 0) { /* nobody on the arrows: they are player 1's too */
-      in |= vec_bits(cw_input_vector(0, G.k2_left, G.k2_right, G.k2_up, G.k2_down, CW_DEADZONE_SCALED_RADIAL, 0.3f));
-      if (cw_action_pressed(0, G.k2_bomb)) in |= IN_BOMB;
-      if (cw_action_pressed(0, G.k2_act)) in |= IN_ACT;
-    }
-  }
   return in;
 }
 
@@ -1094,7 +1070,7 @@ static cw_rect title_button(int i, float W, float H) { return title_layout_of(W,
 #define SLOT_DEV 14
 #define RULE_SZ 17
 static const char *slot_dev(int i) {
-  return G.slot[i] == SLOT_KEYS2 ? "arrows / Enter / R-Shift" : G.slot[i] != SLOT_HUMAN ? "" : i == 0 ? "pad 1  /  keyboard" : i == 1 ? "pad 2" : i == 2 ? "pad 3" : "pad 4";
+  return G.slot[i] != SLOT_HUMAN ? "" : i == 0 ? "pad 1" : i == 1 ? "pad 2" : i == 2 ? "pad 3" : "pad 4";
 }
 typedef struct {
   cw_rect card[MAXP], wins, rules, hcap;
@@ -1115,7 +1091,7 @@ static players_layout players_layout_of(float W, float H) {
     for (int k = 0; k < SLOT_KINDS; k++) L.h_who = fmaxf(L.h_who, measure_w(SLOT_NAME[k], SLOT_WHO * s, inner, CW_ALIGN_CENTER).height);
     L.h_dev = fmaxf(L.h_dev, measure_w(slot_dev(i), SLOT_DEV * s, w - 12 * s, CW_ALIGN_CENTER).height);
   }
-  L.h_dev = fmaxf(L.h_dev, measure_w("arrows / Enter / R-Shift", SLOT_DEV * s, w - 12 * s, CW_ALIGN_CENTER).height);
+  L.h_dev = fmaxf(L.h_dev, measure_w("pad 1", SLOT_DEV * s, w - 12 * s, CW_ALIGN_CENTER).height);
   L.face_r = fmaxf(21 * s, L.h_p * 0.6f);
   L.top_h = fmaxf(L.h_p + 4 * s, 2 * L.face_r * 1.18f + 4 * s);
   float rest = L.h_name + 4 * s + L.h_who + 4 * s + L.h_dev + 8 * s;
@@ -1414,7 +1390,7 @@ static void fixed(void *u, double dt) {
   case GS_PLAYERS: {
     /* Confirm (Enter / Space / A, or a click on FIGHT) always means go on.
      * The rows: P1-P4, then FIGHT. On P2-P4, left / right picks who plays it
-     * (CPU Normal, Hard, off, a pad player, the arrows, CPU Easy); on P1
+     * (CPU Normal, Hard, off, a pad player, CPU Easy); on P1
      * (always you) left / right picks the critter; X / E (pad X / Y) picks a
      * critter on any row; on FIGHT, left / right sets the rounds to win.
      * Pads 2-4 press A to join; Esc / B goes back. */
@@ -1428,16 +1404,11 @@ static void fixed(void *u, double dt) {
     if (G.cursor == 0 && dx) crit_step = dx;
     if (G.cursor < MAXP && cw_action_just_pressed(0, G.a_pick)) crit_step = 1;
     if (dx && G.cursor > 0 && G.cursor < MAXP) {
-      static const int ORDER[] = { SLOT_CPU_NORMAL, SLOT_CPU_HARD, SLOT_OFF, SLOT_HUMAN, SLOT_KEYS2, SLOT_CPU_EASY };
+      static const int ORDER[] = { SLOT_CPU_NORMAL, SLOT_CPU_HARD, SLOT_OFF, SLOT_HUMAN, SLOT_CPU_EASY };
       int at = 0, n = (int)CW_ARRAY_LEN(ORDER);
       for (int k = 0; k < n; k++)
         if (ORDER[k] == G.slot[G.cursor]) at = k;
-      int next;
-      do {
-        at = (at + dx + n) % n;
-        next = ORDER[at];
-      } while (next == SLOT_KEYS2 && keys2_slot() >= 0 && keys2_slot() != G.cursor); /* one arrows player */
-      G.slot[G.cursor] = next;
+      G.slot[G.cursor] = ORDER[(at + dx + n) % n];
       sfx(SFX_MOVE, 0.6f);
     }
     if (dx && G.cursor == MAXP) {
@@ -1469,10 +1440,9 @@ static void fixed(void *u, double dt) {
     if ((mouse_clicked || mouse_right_clicked) && hover >= 0 && hover < MAXP) { /* a click on a card: the next critter / who plays it */
       if (hover == 0 || mouse_right_clicked) G.crit[hover] = (G.crit[hover] + 1) % CRIT_KINDS, crit_step = 0, G.cursor = hover;
       else {
-        static const int NEXT[SLOT_KINDS] = { [SLOT_OFF] = SLOT_HUMAN, [SLOT_HUMAN] = SLOT_KEYS2, [SLOT_KEYS2] = SLOT_CPU_EASY,
+        static const int NEXT[SLOT_KINDS] = { [SLOT_OFF] = SLOT_HUMAN, [SLOT_HUMAN] = SLOT_CPU_EASY, [SLOT_KEYS2] = SLOT_CPU_EASY,
                                               [SLOT_CPU_EASY] = SLOT_CPU_NORMAL, [SLOT_CPU_NORMAL] = SLOT_CPU_HARD, [SLOT_CPU_HARD] = SLOT_OFF };
         int n = NEXT[G.slot[hover]];
-        if (n == SLOT_KEYS2 && keys2_slot() >= 0) n = SLOT_CPU_EASY;
         G.slot[hover] = n;
       }
       sfx(SFX_MOVE, 0.7f);
@@ -1577,7 +1547,7 @@ static void fixed(void *u, double dt) {
     fx_events(&G.S);
     sim_sounds();
     if (G.S.winner != -2 && G.S.tick - G.S.over_tick > 60) finish_round();
-    else if (any_pressed(G.a_pause, -1)) {
+    else if (any_pressed(G.a_pause)) {
       G.state = GS_PAUSE;
       G.menu = 0;
       G.state_ticks = 0;
@@ -1608,7 +1578,7 @@ static void fixed(void *u, double dt) {
       sfx(SFX_SELECT, 0.6f);
       save_write();
     }
-    if (G.state_ticks > 5 && (any_pressed(G.a_pause, -1) || back || (confirm && G.menu == PM_RESUME))) G.state = GS_PLAY;
+    if (G.state_ticks > 5 && (any_pressed(G.a_pause) || back || (confirm && G.menu == PM_RESUME))) G.state = GS_PLAY;
     else if (G.state_ticks > 5 && confirm && G.menu == PM_QUIT) enter_title();
   }
     break;
@@ -2446,7 +2416,7 @@ static void gfx_input(void) {
   }
   if (G.state_ticks < 5) return;
   const cw_raw_input *in = cw_input_raw();
-  bool hit = any_pressed(G.a_settings, -1);
+  bool hit = any_pressed(G.a_settings);
   cw_vec2 cs = cw_r2d_canvas_size();
   if ((in->mouse_pressed & 1) && in_rect(mouse_canvas(), gfx_rect(cs.x, cs.y))) hit = true;
   if (!hit) return;

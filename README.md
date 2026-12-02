@@ -87,7 +87,7 @@ chrome reflects the deck sliding by below and the explosions beside it: a
 ReflectionProbe3D captures a stand-in of the deck every other frame. Every
 blast is a light of its own and every deck lamp lights the plating round it,
 through clustered lighting, so a chain of explosions lights up the fortress.
-Mouse, keyboard, pad or touch. `games/chromite/`
+Mouse, pad (the keyboard through the host) or touch. `games/chromite/`
 
 ### derby
 

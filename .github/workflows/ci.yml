@@ -54,6 +54,9 @@ jobs:
         run: scripts/fetch-deps.sh
       - name: Button prompts (check-prompts)
         run: node deps/cartwheel-sdk/linux-x64/tools/check-prompts.mjs $(for g in $PROMPT_GAMES; do printf 'games/%s ' $g; done)
+      # the games bind and name no keys (every wasmcart host maps the keyboard to pad 1); its control fixture must be reported
+      - name: No game keys (no-game-keys)
+        run: node tests/no-game-keys.mjs
       - name: Build the carts (GL and WebGPU in one cart each)
         run: RELEASE=1 TARGETS=cart-wgpu scripts/build.sh $GAMES
       # every release cart carries its launcher art (games/<game>/art, project.cwproj art/description/author); the check's

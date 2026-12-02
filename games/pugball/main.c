@@ -10,7 +10,7 @@
  *   rules     sim.c (car-ball on Box3D, arena.c its static arena; deterministic); ai.c the CPUs
  *   input     gamepad first (triggers throttle, stick steer / air control,
  *             A jump, B boost, X powerslide / air roll, Y ball cam), the
- *             keyboard (W S A D, Space, Shift, Ctrl, C) and the mouse
+ *             keyboard through the host (mapped to pad 1) and the mouse
  *             (menus; left boost, right jump on the pitch). Up to four
  *             pads; a pad pressing south on the team sheet takes a slot.
  *   look      per-stadium ProceduralSky (PMREM environment), three.c
@@ -441,12 +441,17 @@ static void read_device(void) {
     if (hold != held) cw_prompt_force_device(0, hold ? CW_PROMPT_TOUCH : CW_PROMPT_NONE);
     held = hold;
   }
+  /* the game binds no keys: a raw key a host passes outside its keymap draws as the pad (only this game's own
+   * forcing is undone each frame, so a test's forced device stands) */
+  static bool as_pad;
+  if (as_pad) cw_prompt_force_device(0, CW_PROMPT_NONE), as_pad = false;
   p1_device = cw_prompt_device_of(0);
-  input_mode = p1_device == CW_PROMPT_PAD ? 1 : p1_device == CW_PROMPT_KEYBOARD ? 2 : p1_device == CW_PROMPT_TOUCH ? 3 : 0;
+  if (p1_device == CW_PROMPT_KEYBOARD) cw_prompt_force_device(0, p1_device = CW_PROMPT_PAD), as_pad = true;
+  input_mode = p1_device == CW_PROMPT_PAD ? 1 : p1_device == CW_PROMPT_TOUCH ? 3 : 0;
 }
 static bool on_touch(void) { return p1_device == CW_PROMPT_TOUCH; }
-/* a pad or the keyboard reads glyphs; the mouse and touch click or tap what they see */
-static bool shows_glyphs(void) { return p1_device == CW_PROMPT_PAD || p1_device == CW_PROMPT_KEYBOARD; }
+/* a pad (the keyboard is pad 1 through the host) reads glyphs; the mouse and touch click or tap what they see */
+static bool shows_glyphs(void) { return p1_device == CW_PROMPT_PAD; }
 /* the pointer drives the menus: P1 clicks or taps (now, or as the device in use), or the mouse just moved */
 static bool pointer_menus(void) { return !shows_glyphs() || mouse_moved || pointer_now; }
 static cw_vec2 mouse_canvas(void) {
@@ -965,7 +970,7 @@ static void cmd_sw(int argc, const char **argv, cw_reply *r) {
                   sw_exhibition_locked, (int)cam_posts);
 }
 /* bind <action> <bindings>: replace an action's bindings (cartwheel/input.h
- * binding text, "pad:north, key:v"), as a player rebinding a control would;
+ * binding text, "pad:north, pad:west"), as a player rebinding a control would;
  * every prompt shows the new binding from that frame (tests of the prompts) */
 static void cmd_bind(int argc, const char **argv, cw_reply *r) {
   if (argc < 3) {
@@ -1969,7 +1974,7 @@ static sheet_layout sheet_layout_of(float W, float H) {
   for (int k = 0; k < HAT_KINDS; k++) vw = fmaxf(vw, measure(HAT_NAME[k], SHEET_CELL * s).width);
   for (int k = 0; k < TRAIL_KINDS; k++) vw = fmaxf(vw, measure(TRAIL_NAME[k], SHEET_CELL * s).width);
   L.cell_w = fmaxf(104 * s, vw + 2 * L.arrow_w + 8 * s);
-  float namew = 0, plw = measure("P1  pad / keys", SHEET_PLABEL * s).width;
+  float namew = 0, plw = measure("P1  pad 1", SHEET_PLABEL * s).width;
   for (int i = 0; i < MAXP; i++) namew = fmaxf(namew, measure(PUG_NAMES[i], SHEET_NAME * s).width);
   float maxw = (W - 36 * s - 10 * s) * 0.5f, pad = 6 * s;
   /* the face beside the whole card where it fits, else beside the name */
@@ -2830,7 +2835,7 @@ static void draw_sheet(float W, float H, float s) {
     }
     if (G.slot[i] == SLOT_HUMAN) {
       int k = G.pad_of[i];
-      snprintf(buf, sizeof buf, k == 0 ? "P1  pad / keys" : "P%d  pad %d", k + 1, k + 1);
+      snprintf(buf, sizeof buf, "P%d  pad %d", k + 1, k + 1);
       label(buf, r.x, r.y + 6 * s + (L.h_name - measure(buf, SHEET_PLABEL * s).height) * 0.5f, SHEET_PLABEL * s, rgba(0.6f, 1, 0.65f, 0.95f), CW_ALIGN_RIGHT, r.w - 10 * s);
     }
   }

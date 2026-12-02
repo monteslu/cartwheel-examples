@@ -185,8 +185,8 @@ static int32_t input_mode, dbg_unlocked, dbg_cleared, dbg_hands;
 static cw_prompt_device p1_device = CW_PROMPT_MOUSE;
 static uint32_t prev_mouse;
 static bool mouse_clicked;
-/* a pad or the keyboard reads glyphs; the mouse and touch click or tap what they see */
-static bool glyphs(void) { return p1_device == CW_PROMPT_PAD || p1_device == CW_PROMPT_KEYBOARD; }
+/* a pad (the keyboard is pad 1 through the host) reads glyphs; the mouse and touch click or tap what they see */
+static bool glyphs(void) { return p1_device == CW_PROMPT_PAD; }
 static bool on_touch(void) { return p1_device == CW_PROMPT_TOUCH; }
 
 /* ── on-screen touch controls (logical window coordinates) ─────────── */
@@ -270,8 +270,13 @@ static void read_device(void) {
     if (hold != held) cw_prompt_force_device(0, hold ? CW_PROMPT_TOUCH : CW_PROMPT_NONE);
     held = hold;
   }
+  /* the game binds no keys: a raw key a host passes outside its keymap draws as the pad (only this game's own
+   * forcing is undone each frame, so a test's forced device stands) */
+  static bool as_pad;
+  if (as_pad) cw_prompt_force_device(0, CW_PROMPT_NONE), as_pad = false;
   p1_device = cw_prompt_device_of(0);
-  input_mode = p1_device == CW_PROMPT_PAD ? 1 : p1_device == CW_PROMPT_KEYBOARD ? 2 : p1_device == CW_PROMPT_TOUCH ? 3 : 0;
+  if (p1_device == CW_PROMPT_KEYBOARD) cw_prompt_force_device(0, p1_device = CW_PROMPT_PAD), as_pad = true;
+  input_mode = p1_device == CW_PROMPT_PAD ? 1 : p1_device == CW_PROMPT_TOUCH ? 3 : 0;
 }
 
 /* ── audio (optional: the game runs silent if the files are missing) ── */
@@ -361,7 +366,7 @@ static void start_level(int level) {
 }
 
 /* bind <action> <bindings>: replace an action's bindings (cartwheel/input.h
- * binding text, "pad:north, key:v"), as a player rebinding a control would;
+ * binding text, "pad:north, pad:west"), as a player rebinding a control would;
  * every prompt shows the new binding from that frame (tests of the prompts) */
 static void cmd_bind(int argc, const char **argv, cw_reply *r) {
   if (argc < 3) {

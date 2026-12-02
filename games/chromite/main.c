@@ -200,7 +200,7 @@ static bool device_used;
 enum { DEV_MOUSE, DEV_PAD, DEV_KEYS, DEV_TOUCH };
 static int last_device = DEV_KEYS;
 /* P1's device for the prompts, from the engine (asked once a frame in update) */
-static cw_prompt_device p1_device = CW_PROMPT_KEYBOARD;
+static cw_prompt_device p1_device = CW_PROMPT_PAD;
 
 /* ── touch controls (logical window coordinates) ───────────────────── */
 
@@ -983,7 +983,12 @@ static void sync_hook(cw_tree *t, double alpha, void *u) {
 }
 
 static void update(void *u, double dt) {
+  /* the game binds no keys (the host maps the keyboard to pad 1): a raw key a host passes outside its keymap draws as
+   * the pad (only this game's own forcing is undone each frame, so a test's forced device stands) */
+  static bool as_pad;
+  if (as_pad) cw_prompt_force_device(0, CW_PROMPT_NONE), as_pad = false;
   p1_device = cw_prompt_device_of(0);
+  if (p1_device == CW_PROMPT_KEYBOARD) cw_prompt_force_device(0, p1_device = CW_PROMPT_PAD), as_pad = true;
   (void)u;
   (void)dt;
   cw_quality_auto_measure(G.state == GS_PLAY);

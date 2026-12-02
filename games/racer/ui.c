@@ -271,8 +271,13 @@ static void read_device(void) {
     if (hold != held) cw_prompt_force_device(0, hold ? CW_PROMPT_TOUCH : CW_PROMPT_NONE);
     held = hold;
   }
+  /* the game binds no keys (every host maps the keyboard to pad 1): a raw key a host passes outside its keymap draws
+   * as the pad (only this game's own forcing is undone each frame, so a test's forced device stands) */
+  static bool as_pad;
+  if (as_pad) cw_prompt_force_device(0, CW_PROMPT_NONE), as_pad = false;
   cw_prompt_device d = cw_prompt_device_of(0);
-  U.device = d == CW_PROMPT_PAD ? DEV_PAD : d == CW_PROMPT_KEYBOARD ? DEV_KEYS : d == CW_PROMPT_TOUCH ? DEV_TOUCH : DEV_MOUSE;
+  if (d == CW_PROMPT_KEYBOARD) cw_prompt_force_device(0, d = CW_PROMPT_PAD), as_pad = true;
+  U.device = d == CW_PROMPT_PAD ? DEV_PAD : d == CW_PROMPT_TOUCH ? DEV_TOUCH : DEV_MOUSE;
 }
 /* the pointer and whether anything was pressed, each tick */
 static void read_devices(void) {
@@ -282,14 +287,13 @@ static void read_devices(void) {
   U.pointer_now = pressed_mouse || in->mouse_from_touch || (N.moved && in->mouse_present && U.prev_mx + U.prev_my != 0);
   U.prev_mx = in->mouse_x;
   U.prev_my = in->mouse_y;
-  bool padany = false, keyany = false;
+  bool padany = false; /* the keyboard reaches the game as pad 1 */
   for (int i = 0; i < CW_MAX_PADS; i++) {
     const cw_pad_state *p = &in->pads[i];
     if (p->connected && (p->buttons || fabsf(p->axes[CW_AXIS_LX]) > 0.4f || fabsf(p->axes[CW_AXIS_LY]) > 0.4f || p->axes[CW_AXIS_RT] > 0.4f ||
                          p->axes[CW_AXIS_LT] > 0.4f))
       padany = true;
   }
-  for (int k = 0; k < CW_KEY_COUNT && !keyany; k++) keyany = in->keys_pressed[k] != 0;
   bool touchany = false;
   for (int t = 0; t < CW_MAX_TOUCHES; t++) touchany |= in->touches[t].active || in->touches[t].tapped;
   U.pointer_now |= touchany;
@@ -299,7 +303,7 @@ static void read_devices(void) {
   if (pressed_mouse && fr != U.click_frame) N.click = true, U.click_frame = fr;
   N.down = (in->mouse_buttons & 1) != 0;
   N.m = cw_r2d_window_to_canvas(cw_v2(in->mouse_x, in->mouse_y));
-  N.any = padany || keyany || touchany || N.click;
+  N.any = padany || touchany || N.click;
 }
 
 /* the pointer drives the menus: P1's device is the mouse or touch, or it is being used this tick */
