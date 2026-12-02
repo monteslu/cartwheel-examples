@@ -68,14 +68,15 @@ async function racer() {
   if (+(await rd('ui.mode')) === 2) await press('south', 26); /* START NOW */
   await step(30);
   if (+(await rd('ui.mode')) === 3) await press('south', 26); /* the map: START RACE */
-  let phase = 0, fresh = false;
-  for (let f = 0; f < 1500 && !(fresh && phase === 2); f += 30) {
-    await step(30);
-    const mode = +(await rd('ui.mode'));
-    phase = +(await rd('race.phase'));
-    if (mode === 6 && phase < 2) fresh = true;
-    if (mode !== 6) fresh = false;
-  }
+  /* a race seen from its start: every 30 frames for at most 1500 the race screen (ui.mode 6) before the flag, then the
+     flag. Ranges, not loops: the looks run inside romdev, one input({op:'policy'}) call (the pad left as it is) */
+  const w = await tool('input', { op: 'policy', every: 30, maxFrames: 1500 + 30, fields: ['ui.mode', 'race.phase'], release: false,
+    script: `(() => { let phase = 0, fresh = false; return (k, h, t) => {
+      if (t.look > 0) { const mode = +k['ui.mode']; phase = +k['race.phase']; if (mode === 6 && phase < 2) fresh = true; if (mode !== 6) fresh = false; }
+      const r = { phase, fresh };
+      return (fresh && phase === 2) || t.frame >= 1500 ? { stop: true, result: r } : { result: r };
+    }; })()` });
+  const { phase, fresh } = w.result;
   check('racer: the race is on', fresh && phase === 2, `phase ${phase}`);
   const r = await keysThenPad('racer', ['w', 'up'], async () => (await rd('karts.prog'))[0]);
   check('racer: raw W / Up (its old gas keys) move nothing', r.keys < 5, `progress ${r.keys.toFixed(1)}`);
@@ -92,8 +93,8 @@ async function bikemesa() {
   if (+(await rd('game.state')) === 7) await press('south');
   await step(60);
   if (+(await rd('game.state')) === 1) await press('south'); /* track 1 */
-  let state = 0;
-  for (let f = 0; f < 600 && state !== 3; f += 30) { await step(30); state = +(await rd('game.state')); }
+  /* riding, looked for every 30 frames for at most 600, in one step romdev stops at it */
+  const state = +(await tool('frame', { op: 'step', frames: 600, stopWhen: { field: 'game.state', equals: 3, every: 30 }, fields: ['game.state'] })).fields['game.state'];
   await step(240); /* the 3-2-1 */
   check('bikemesa: riding', state === 3, `game.state ${state}`);
   const r = await keysThenPad('bikemesa', ['z'], async () => (await rd('bike.pos'))[0]);
