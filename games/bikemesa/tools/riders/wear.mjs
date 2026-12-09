@@ -26,8 +26,9 @@ export function shirtOf(S, F, bottoms) {
   const off = slim ? 0.009 : 0.011, hemY = HIP_Y - 0.052;
   // the cloth hangs from the chest and the shoulder blades, falling in toward the waist as it goes down (a T-shirt drapes
   // over the trunk with a little ease: it neither follows every hollow nor drops straight from the chest like a box)
-  const W = slim ? 0.885 : 1;
-  const zlimAt = (y) => W * (y < HIP_Y + 0.08 ? 0.152 : lerp(lerp(0.152, 0.14, smooth(HIP_Y + 0.08, HIP_Y + 0.2, y)), 0.155, smooth(HIP_Y + 0.22, HIP_Y + 0.42, y)));
+  // (a sturdy build is broader through the chest and the waist; at the hem the hanging hands are close beside it)
+  const W = (y) => (slim ? 0.885 : S.fit === 'sturdy' ? lerp(1, 1.09, smooth(HIP_Y + 0.06, HIP_Y + 0.3, y)) : 1);
+  const zlimAt = (y) => W(y) * (y < HIP_Y + 0.08 ? 0.152 : lerp(lerp(0.152, 0.14, smooth(HIP_Y + 0.08, HIP_Y + 0.2, y)), 0.155, smooth(HIP_Y + 0.22, HIP_Y + 0.42, y)));
   const FALL = 0.0042; // how far in the cloth comes for each 22 mm it hangs below what holds it up (a slope of about 0.19)
   // (it hangs from the chest and the back, not from the arm pit: what is above a point is looked up no further out than
   // the flank, or the ragged edge of the body's field where the arm joins it hung down the side as a torn strip)

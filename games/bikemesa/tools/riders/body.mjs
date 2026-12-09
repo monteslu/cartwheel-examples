@@ -34,9 +34,14 @@ export const REST = {
   cap: { p: [-0.005, HEAD_Y + 0.025, 0], a: 0 },
 };
 const dirOf = (a) => [Math.cos(a), Math.sin(a), 0];
+// how much further out the shoulders sit for the rider being built (a broader build): the arms' plane only, the hands
+// stay on the bar. The bones are the game's, in x and y; z is the mesh's own.
+let ARM_OUT = 0;
+/** set before building a rider: its spec's armOut (metres), 0 when it has none */
+export const setBuild = (s) => { ARM_OUT = s.armOut || 0; };
 /** the rest pose's joints for side sz (+1 the game's left) */
 export function joints(sz) {
-  const S = [0, SHOULDER_Y, 0.2 * sz], E = add([REST.farmL.p[0], REST.farmL.p[1], 0], [0, 0, 0.21 * sz]);
+  const S = [0, SHOULDER_Y, (0.2 + ARM_OUT) * sz], E = add([REST.farmL.p[0], REST.farmL.p[1], 0], [0, 0, (0.21 + 0.6 * ARM_OUT) * sz]);
   const G = add(add(REST.farmL.p, mul(dirOf(FA), ARM)), [0, 0, 0.225 * sz]); // the bar's middle in the fist
   return { S, E, G, H: [0, HIP_Y, 0.1 * sz], K: [0, HIP_Y - LEG, 0.115 * sz], A: [0, ANKLE_Y, 0.12 * sz] };
 }
@@ -72,8 +77,9 @@ export function buildBody(o = {}) {
   const D = {}; // each base joint's map: point -> point
   // the trunk: lifted a little, the shoulders up to the game's
   const lift = { pelvis: HIP_Y - J.thigh_l[1], spine_01: 0.02, spine_02: 0.03, spine_03: SHOULDER_Y - J.upperarm_l[1] };
-  const trunk = (dy, dx = 0) => (p) => [p[0] * g.torso + dx, p[1] + dy, p[2] * g.torso * (0.2 / Math.abs(J.upperarm_l[2]))];
-  D.root = D.pelvis = trunk(lift.pelvis); D.spine_01 = trunk(lift.spine_01); D.spine_02 = trunk(lift.spine_02, 0.01); D.spine_03 = trunk(lift.spine_03, 0.02);
+  // (a broader build is broader from the ribs up: the hips stay as an ordinary build's, beside the hanging hands)
+  const trunk = (dy, dx = 0, up = 1) => (p) => { const gt = up ? g.torso : Math.min(1, g.torso); return [p[0] * gt + dx, p[1] + dy, p[2] * gt * ((0.2 + (up ? ARM_OUT : 0)) / Math.abs(J.upperarm_l[2]))]; };
+  D.root = D.pelvis = trunk(lift.pelvis, 0, 0); D.spine_01 = trunk(lift.spine_01, 0, 0); D.spine_02 = trunk(lift.spine_02, 0.01); D.spine_03 = trunk(lift.spine_03, 0.02);
   // the head: its skull's middle onto the game's head
   const headMesh = base.meshes.find((m) => m.name.startsWith('Sphere'));
   let lo = [9, 9, 9], hi = [-9, -9, -9];
@@ -237,7 +243,8 @@ export function ridePose(c = 0.6, fit = { hip: [-0.12, 0.84], shoulder: [0.2, 1.
 }
 
 /**
- * The trunk's shape, per rider (s: the rider's spec; s.fit 'slim' or 'regular'). The base figure is a comic hero's: its
+ * The trunk's shape, per rider (s: the rider's spec; s.fit 'slim', 'regular' or 'sturdy': a solid adult build, broader and fuller through
+ * the chest and the waist, still no barrel). The base figure is a comic hero's: its
  * ribcage as deep as it is wide (a barrel), its sides straight from the arm pit to the hip, its shoulders level from the
  * neck out to the arm. This makes an ordinary athletic trunk of it, on the vertices the torso moves (by their weight):
  *  - the chest and ribcage less deep, the front flattened more than the back;
@@ -247,7 +254,11 @@ export function ridePose(c = 0.6, fit = { hip: [-0.12, 0.84], shoulder: [0.2, 1.
  * Heights, the bones and the limbs stay as they were.
  */
 export function shapeTrunk(body, s) {
-  const slim = s.fit === 'slim', W = slim ? 0.885 : 1;
+  const slim = s.fit === 'slim', sturdy = s.fit === 'sturdy', W = slim ? 0.885 : 1;
+  // the half widths wanted from the waist up (a sturdy build tapers less: a fuller waist, a broader chest)
+  const WIDE = sturdy ? [0.14, 0.146, 0.153, 0.157] : [0.124, 0.131, 0.142, 0.15];
+  // how much shallower the chest is made, at the front and at the back
+  const DEPTH = sturdy ? [0.15, 0.07] : [0.22, 0.1];
   const n = body.w.length, wOf = (i, b) => (body.w[i].find((x) => x[0] === b) || [0, 0])[1];
   // the trunk's half width at each height (1 cm slices of the skin's torso triangles)
   const y0 = HIP_Y - 0.05, NS = 64, half = new Float64Array(NS);
@@ -260,10 +271,10 @@ export function shapeTrunk(body, s) {
   // the half width wanted: the hips as they are, in to the waist, out over the ribs to the chest under the arm pits
   const want = (y) => {
     const h = y - HIP_Y;
-    const pts = [[0.1, 9], [0.18, 0.124], [0.3, 0.131], [0.4, 0.142], [0.46, 0.15]];
+    const pts = [[0.1, 9], [0.18, WIDE[0]], [0.3, WIDE[1]], [0.4, WIDE[2]], [0.46, WIDE[3]]];
     if (h <= pts[0][0] || h >= 0.5) return 9;
     for (let k = 1; k < pts.length; k++) if (h <= pts[k][0]) { const a = pts[k - 1], b = pts[k], t = (h - a[0]) / (b[0] - a[0]); return a[1] === 9 ? lerp(half[idxOf(y)], b[1] * W, smooth(0, 1, t)) : lerp(a[1], b[1], t) * W; }
-    return lerp(0.15 * W, half[idxOf(y)], smooth(0.46, 0.5, h));
+    return lerp(WIDE[3] * W, half[idxOf(y)], smooth(0.46, 0.5, h));
   };
   const idxOf = (y) => Math.max(0, Math.min(NS - 1, Math.round((y - y0) / 0.01)));
   const ks = new Float64Array(NS);
@@ -277,15 +288,15 @@ export function shapeTrunk(body, s) {
     if (wt > 0) {
       // the depth: the ribcage and the chest, not the belly or the hips
       const chest = smooth(HIP_Y + 0.17, HIP_Y + 0.33, y) * smooth(SHOULDER_Y + 0.1, SHOULDER_Y - 0.02, y), xc = 0.03;
-      const kx = x > xc ? 1 - 0.22 * chest : 1 - 0.1 * chest;
+      const kx = x > xc ? 1 - DEPTH[0] * chest : 1 - DEPTH[1] * chest;
       x = lerp(x, xc + (x - xc) * kx, wt);
       z = lerp(z, z * kz(y), Math.min(1, wt * 1.6)); // (the flank's edge is part the arm's: drawn in all the same)
     }
     // the hero's deltoids made an ordinary shoulder's: drawn in toward the arm's line, most at the shoulder's point
     const wu = wOf(i, BI.uarmL) + wOf(i, BI.uarmR);
     if (wu > 0) {
-      const sz = z > 0 ? 1 : -1, cap = wu * smooth(SHOULDER_Y - 0.17, SHOULDER_Y - 0.04, y), kd = 1 - (slim ? 0.14 : 0.18) * cap;
-      x = lerp(x, -0.008 + (x + 0.008) * kd, 1); z = sz * 0.2 + (z - sz * 0.2) * kd;
+      const sz = z > 0 ? 1 : -1, cap = wu * smooth(SHOULDER_Y - 0.17, SHOULDER_Y - 0.04, y), kd = 1 - (slim ? 0.14 : sturdy ? 0.15 : 0.18) * cap;
+      x = lerp(x, -0.008 + (x + 0.008) * kd, 1); const za = sz * (0.2 + ARM_OUT); z = za + (z - za) * kd;
       if (y > SHOULDER_Y) y = SHOULDER_Y + (y - SHOULDER_Y) * (1 - 0.4 * cap);
     }
     // the shoulders slope: from the neck's side down to the arm's top, more the further out

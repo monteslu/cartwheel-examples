@@ -25,7 +25,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildBody, shapeTrunk, skin, ridePose, smoothNormals, BONES, BI, REST, joints, sub, add, mul, dot, norm, cross, len, clamp, smooth, lerp, HIP_Y, LEG, SHOULDER_Y, HEAD_Y, ANKLE_Y } from './body.mjs';
+import { buildBody, setBuild, shapeTrunk, skin, ridePose, smoothNormals, BONES, BI, REST, joints, sub, add, mul, dot, norm, cross, len, clamp, smooth, lerp, HIP_Y, LEG, SHOULDER_Y, HEAD_Y, ANKLE_Y } from './body.mjs';
 import { meshField } from './field.mjs';
 import { mesh as surfaceNets, simplify } from './sdf.mjs';
 import { shirtOf, bottomsOf, socksOf, shoeOf, browsOf, capOf, skullOf, hairline, lin } from './wear.mjs';
@@ -43,7 +43,7 @@ const HAIR = [0.072, 0.072, 0.082];
 export const RIDERS = [
   { // a grown man: black T-shirt, khaki cargo shorts, white crew socks, black canvas shoes, a black cap worn backwards over
     // short black hair, a short dark-brown chin beard
-    name: 'r0', fit: 'regular', girth: { arm: 0.86, leg: 0.93, torso: 0.97, hand: 0.9, neck: 0.88 },
+    name: 'r0', fit: 'sturdy', armOut: 0.016, girth: { arm: 0.89, leg: 0.94, torso: 1.03, hand: 0.9, neck: 0.94 },
     top: 'tee', bottom: 'shorts', bottomCol: [0.66, 0.58, 0.4], socks: true, shoeCol: [0.05, 0.05, 0.055], shoeWorn: [0.13, 0.13, 0.135],
     hairCol: HAIR, hair: { style: 'crop', thick: { top: 0.0055, side: 0.0055, back: 0.0055 }, roots: 0, edge: 690, wide: 0.0058, over: [0.002, 0.007], sweep: 0.25, gravity: 0.2 },
     hairline: { front: 0.05, temple: 0.044, ear: 0.014, nape: 0.082, burn: 0.026, recede: 0.006 },
@@ -219,6 +219,7 @@ function boxUV(m, tile = 0.25) {
 
 async function build(ri, sheetDir) {
   const S = RIDERS[ri], t0 = Date.now();
+  setBuild(S);
   const body = buildBody({ girth: S.girth });
   // the face and the brows, on the head's own vertices
   const K0 = skullOf(body.marks), ff = faceFn(S.face, K0), bf = browFn(S.face);
@@ -333,6 +334,9 @@ async function build(ri, sheetDir) {
     if (body.part[i] !== 2 || !inside[i] || body.w[i].reduce((q, [b, x]) => q + (/^uarm/.test(BONES[b]) ? x : 0), 0) < 0.5) continue;
     const p = [body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]];
     if (shirt.f(p) < -0.004 && !shirt.onSleeve(p)) deep[i] = 1;
+    // (a broader build's arm pit folds, front and back, lie well inside the sleeve where it meets the body: riding, they
+    // swing out past the shirt's flank all the same)
+    else if (S.fit === 'sturdy' && shirt.f(p) < -0.008 && Math.abs(p[2]) < 0.19 && p[1] < SHOULDER_Y - 0.1) deep[i] = 1;
   }
   // (the same behind the knee: the thigh's skin a centimetre up inside the shorts' hem folds out under it when the knee bends)
   if (!only || only.includes('bottoms')) for (let i = 0; i < body.w.length; i++) {
