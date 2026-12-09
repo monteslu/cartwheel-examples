@@ -36,7 +36,7 @@ export function shirtOf(S, F, bottoms) {
     const sl = long ? null : (S.sleeve ?? 0.17);
     const wrist = add(T.E, mul(df, S.wristAt ?? 0.165));
     // where the hanging arm lies beside the body, below the sleeve: a round about its line
-    const rest = ((a, b) => (p) => Math.min(a(p), b(p)))(roundCone(add(T.S, mul(du, long ? 0.12 : sl + 0.03)), T.E, slim ? 0.05 : 0.06, slim ? 0.048 : 0.057), roundCone(T.E, T.G, slim ? 0.048 : 0.057, slim ? 0.046 : 0.05));
+    const rest = ((a, b) => (p) => Math.min(a(p), b(p)))(roundCone(add(T.S, mul(du, long ? 0.12 : sl + 0.03)), T.E, (slim ? 0.05 : 0.06) + (long ? 0.014 : 0), (slim ? 0.048 : 0.057) + (long ? 0.014 : 0)), roundCone(T.E, T.G, (slim ? 0.048 : 0.057) + (long ? 0.014 : 0), (slim ? 0.046 : 0.05) + (long ? 0.012 : 0)));
     return { sz, T, du, df, Lu, sl, wrist, rest };
   });
   const sleeve = (A, p) => {
@@ -80,7 +80,8 @@ export function shirtOf(S, F, bottoms) {
   const f = (p) => {
     let d = body(p);
     for (const A of arms) if (p[2] * A.sz > 0.06) {
-      d = smin(d, sleeve(A, p) + armFold(A, p), 0.014);
+      // joined to the body round the arm hole only: further down a sleeve is its own cloth, a gap from the body's
+      d = smin(d, sleeve(A, p) + armFold(A, p), 0.014 * smooth(0.13, 0.07, along(p, A.T.S, A.du)));
       d += 0.0011 * seam(A, p);
     }
     const nk = neck(p);
@@ -101,7 +102,9 @@ export function shirtOf(S, F, bottoms) {
     }
     return [k, k, k];
   };
-  return { name: 'shirt', f, col, mat: 'shirt', lo: [-0.26, hemY - 0.02, -0.36], hi: [0.3, SHOULDER_Y + 0.11, 0.36], h: 0.005, err: 0.0024, weigh: 'body' };
+  /** is a point of the shirt's surface on a sleeve (its arm's side) rather than on the body */
+  const onSleeve = (p) => { for (const A of arms) if (p[2] * A.sz > 0.06 && sleeve(A, p) < body(p) - 0.001) return true; return false; };
+  return { onSleeve, name: 'shirt', f, col, mat: 'shirt', lo: [-0.26, hemY - 0.02, -0.36], hi: [0.3, SHOULDER_Y + 0.11, 0.36], h: 0.005, err: 0.0024, weigh: 'body' };
 }
 
 // ── shorts and jeans ──

@@ -40,6 +40,7 @@ typedef struct model_t {
   /* what is drawn: skinned meshes over the parts above (their bones), one per
    * material, and the far look, one for it all */
   t3_object *near_mesh[48], *far_mesh;
+  uint8_t near_lod[48]; /* 0: drawn whenever the near look is; 1: only up close (the pick screen); 2: only in play */
   int near_n;
   cw_node node, decal_receiver;
   bool chocolate_pending, chocolate_stamped;
@@ -875,7 +876,10 @@ static void skin_build(void) {
         t3_release(g);
         at = was;
         far_rider = rider_geometry(&at, end, bone_ix, leg, tint, &mi, &lod);
-      } else if (mi < RM_COUNT && M.near_n < (int)CW_ARRAY_LEN(M.near_mesh)) M.near_mesh[M.near_n++] = skin_mesh(g, rider_mats[mi], sk, NULL);
+      } else if (mi < RM_COUNT && M.near_n < (int)CW_ARRAY_LEN(M.near_mesh)) {
+        M.near_lod[M.near_n] = lod == 2 ? 2 : 1; /* the file's close meshes, and the same in fewer triangles for play */
+        M.near_mesh[M.near_n++] = skin_mesh(g, rider_mats[mi], sk, NULL);
+      }
       else t3_release(g);
     }
   }
@@ -896,12 +900,14 @@ static void skin_build(void) {
 
 /* rider idx near (every material) in the split screen views of near, far (one draw) in the others; CW_VIEWS_ALL:
  * one view, near only (masks apply with two views or more, so the far look is hidden instead) */
+static bool riders_close; /* the pick screen: the riders' close meshes */
+void models_close(bool close) { riders_close = close; }
 void models_views(int idx, uint32_t near) {
   model_t *mm = &MS[CW_CLAMP(idx, 0, MAX_RIDERS - 1)];
   if (!mm->root) return;
   bool solo = near == CW_VIEWS_ALL;
   for (int i = 0; i < mm->near_n; i++) {
-    mm->near_mesh[i]->visible = solo || near != 0;
+    mm->near_mesh[i]->visible = (solo || near != 0) && (!mm->near_lod[i] || mm->near_lod[i] == (riders_close ? 1 : 2));
     cw_object_set_views(mm->near_mesh[i], near);
   }
   if (mm->far_mesh) {

@@ -1,10 +1,11 @@
-// Writes a built rider (make-riders.mjs) as a .rider file: the near meshes, one a material, and the far mesh, the whole
-// rider in a few thousand triangles.
+// Writes a built rider (make-riders.mjs) as a .rider file: the close meshes, one a material (the pick screen's), the same
+// in fewer triangles for play (the rider is a hundred or so pixels tall there), and the far mesh, the whole rider in one.
 import { writeFileSync } from 'node:fs';
 import { simplify } from './sdf.mjs';
 export const MATS = ['skin', 'shirt', 'bottoms', 'gear', 'hair', 'haircard'];
 
 const srgb8 = (x) => { const c = Math.min(1, Math.max(0, x)); return Math.round((c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055) * 255); };
+const PLAY_ERR = { shirt: 0.005, bottoms: 0.005, socks: 0.004, shoeL: 0.003, shoeR: 0.003, cap: 0.003, skin: 0.0022 }; // pieces not named are kept whole (the hair, its cards, the brows, the beard)
 const FAR_ERR = { shirt: 0.007, bottoms: 0.007, socks: 0.006, shoeL: 0.004, shoeR: 0.004, hair: 0.006, beard: 0.004, browhair: 0.001, cap: 0.005, skin: 0.004, brows: 0.002 };
 /** the same surface in fewer triangles, each kept vertex with the weights it had */
 async function coarser(m, err) {
@@ -53,10 +54,21 @@ export async function writeRider(R, path, boxUV) {
     if (!list.length) continue;
     const j = join(list); bufs.push(pack(mi, 0, j, MATS[mi].startsWith('hair'))); count++; near += j.idx.length / 3;
   }
+  let play = 0;
+  for (let mi = 0; mi < MATS.length; mi++) {
+    const list = [];
+    for (const m of R.made.filter((x) => x.mat === MATS[mi])) {
+      if (PLAY_ERR[m.name] === undefined) { list.push(m); continue; }
+      const c = { ...(await coarser(m, PLAY_ERR[m.name])), mat: m.mat };
+      list.push(m.name === 'skin' ? c : { ...boxUV(c), mat: m.mat });
+    }
+    if (!list.length) continue;
+    const j = join(list); bufs.push(pack(mi, 2, j, MATS[mi].startsWith('hair'))); count++; play += j.idx.length / 3;
+  }
   const far = [];
   for (const m of R.made) { if (m.name === 'haircards') continue; const c = await coarser(m.whole ? { ...m.whole } : m, FAR_ERR[m.name] ?? 0.005); far.push({ ...c, mat: m.mat }); }
   const fj = join(far); bufs.push(pack(255, 1, fj)); count++;
   const head = Buffer.alloc(8); head.write('BMR1', 0, 'latin1'); head.writeUInt32LE(count, 4);
   writeFileSync(path, Buffer.concat([head, ...bufs]));
-  console.log(`${R.S.name}: ${path} near ${near} triangles in ${count - 1} meshes, far ${fj.idx.length / 3}`);
+  console.log(`${R.S.name}: ${path} close ${near} triangles, play ${play}, far ${fj.idx.length / 3}, ${count} meshes`);
 }

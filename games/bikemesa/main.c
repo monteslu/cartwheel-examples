@@ -1428,6 +1428,7 @@ static void replay_camera(cw_node cam, const bike_pose *p, float u,
  * the view's own rider close up, in the player select's preview or its wipeout replay (cw_object_set_views: the frame
  * stays one pass) */
 static void views_riders(void) {
+  models_close(G.state == GS_CHARACTER); /* the pick screen shows each rider up close, in every triangle */
   for (int i = 0; i < NRID; i++)
     models_views(i, NRID < 2 ? CW_VIEWS_ALL : G.state == GS_CHARACTER || RD[i].replay_t > 0 ? 1u << i : 0);
 }

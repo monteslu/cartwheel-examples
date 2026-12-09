@@ -15,7 +15,7 @@
 // head, two bones an arm, two a leg, the feet, the cap), so riding, the lean and a crash move it as before. Colours are
 // vertex colours over each material's own colour (the shirt's is the player's, set in models.c).
 //
-// File: "BMR1", u32 mesh count, then per mesh: u32 material (MATS), u32 lod (0 near, 1 far), u32 vertices, u32 indices,
+// File: "BMR1", u32 mesh count, then per mesh: u32 material (MATS), u32 lod (0 close, 2 play, 1 far), u32 vertices, u32 indices,
 // float32 positions (3), float32 normals (3), float32 uvs (2), u8 colours (4: sRGB r g b, material), u8 joints (4),
 // u8 weights (4, summing to 255), u32 indices. The far mesh is the whole rider in one (its colours' fourth byte names
 // each vertex's material, for models.c to tint).
@@ -289,7 +289,9 @@ async function build(ri, sheetDir) {
         if (P.name === 'shirt') {
           const arm = F.arm[sz](p) < F.trunk(p) + 0.004;
           const lap = p[1] < HIP_Y + 0.04; // the hem lies on the thighs and goes with them a little
-          allow = (b) => b === BI.torso || b === BI.head || (lap && side(b) === sz && BONES[b].startsWith('thigh')) || (arm && side(b) === sz && (BONES[b].startsWith('uarm') || (S.top === 'long' && BONES[b].startsWith('farm'))));
+          // a sleeve past the arm pit rides the arm alone: the hanging wrist is beside the hip, whose weights would web it to the body
+          const J = joints(sz), down = dot(sub(p, J.S), norm(sub(J.E, J.S))), sleeveOnly = down > 0.1 && P.onSleeve(p);
+          allow = (b) => (!sleeveOnly && (b === BI.torso || b === BI.head)) || (lap && !sleeveOnly && side(b) === sz && BONES[b].startsWith('thigh')) || ((sleeveOnly || (arm && down < 0.1)) && side(b) === sz && (BONES[b].startsWith('uarm') || (S.top === 'long' && BONES[b].startsWith('farm'))));
         } else if (P.name === 'bottoms') allow = (b) => b === BI.torso || (side(b) === sz && /^(thigh|shin)/.test(BONES[b]));
         else allow = (b) => side(b) === sz && /^(shin|foot)/.test(BONES[b]);
         let x = weigher(p, allow) || [[BI.torso, 1]];
