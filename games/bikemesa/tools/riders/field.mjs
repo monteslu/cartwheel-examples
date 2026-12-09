@@ -30,18 +30,19 @@ function triDist2(p, a, b, c) { // Ericson's closest point on a triangle
   const d = sub(p, q); return dot(d, d);
 }
 /** {pos, idx} -> {f(p): signed distance (trilinear), lo, hi, h}; tris(t) -> false leaves a triangle out */
-export function meshField(pos, idx, h = 0.006, band = 0.05, keep = null, classOf = null, classes = 0) {
+export function meshField(pos, idx, h = 0.006, band = 0.05, keep = null, classOf = null, classes = 0, solid = []) {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < pos.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], pos[i + k]); hi[k] = Math.max(hi[k], pos[i + k]); }
   for (let k = 0; k < 3; k++) { lo[k] -= band + 2 * h; hi[k] += band + 2 * h; }
   const n = [0, 1, 2].map((k) => Math.ceil((hi[k] - lo[k]) / h) + 1), N = n[0] * n[1] * n[2];
   const d2 = new Float32Array(N).fill(band * band);
   const part = Array.from({ length: classes }, () => new Float32Array(N).fill(band * band));
-  const I = (x, y, z) => x + n[0] * (y + n[1] * z);
+  const I = (x, y, z) => x + n[0] * (y + n[1] * z), byClass = Array.from({ length: classes }, () => []);
   for (let t = 0; t < idx.length; t += 3) {
     if (keep && !keep(t / 3)) continue;
     const P = [0, 1, 2].map((k) => [pos[idx[t + k] * 3], pos[idx[t + k] * 3 + 1], pos[idx[t + k] * 3 + 2]]);
     const pc = classOf ? part[classOf(t / 3)] : null;
+    if (classOf) byClass[classOf(t / 3)].push(t);
     const a = [0, 1, 2].map((k) => Math.max(0, Math.floor((Math.min(P[0][k], P[1][k], P[2][k]) - band - lo[k]) / h)));
     const b = [0, 1, 2].map((k) => Math.min(n[k] - 1, Math.ceil((Math.max(P[0][k], P[1][k], P[2][k]) + band - lo[k]) / h)));
     for (let z = a[2]; z <= b[2]; z++) for (let y = a[1]; y <= b[1]; y++) for (let x = a[0]; x <= b[0]; x++) {
@@ -109,6 +110,31 @@ export function meshField(pos, idx, h = 0.006, band = 0.05, keep = null, classOf
     const e = a + (b - a) * v, g = c + (d - c) * v;
     return e + (g - e) * w;
   };
-  const parts = part.map((d) => { const v = new Float32Array(N); for (let i = 0; i < N; i++) { const u = Math.sqrt(d[i]); v[i] = u <= Math.abs(val[i]) + 0.5 * h ? val[i] : u; } return sampler(v); });
+  // a part's field: the whole's where the part's surface is the nearest, else the distance to the part, positive. But where two
+  // parts run into each other (a hanging arm pressed into the flank) a point inside both has the other's surface nearest, and
+  // the part had hollows along the line they meet on. For the parts named in `solid` such a point is inside all the same when
+  // a ray from it forward (+x) leaves through the part's surface an odd number of times.
+  const B = 0.02, bucket = (y, z) => Math.floor(y / B) * 4096 + Math.floor(z / B);
+  const rays = part.map((_, c) => { const m = new Map(); if (solid.includes(c)) for (const t of byClass[c]) { const P = [0, 1, 2].map((k) => [pos[idx[t + k] * 3], pos[idx[t + k] * 3 + 1], pos[idx[t + k] * 3 + 2]]); for (let y = Math.floor(Math.min(P[0][1], P[1][1], P[2][1]) / B); y <= Math.floor(Math.max(P[0][1], P[1][1], P[2][1]) / B); y++) for (let z = Math.floor(Math.min(P[0][2], P[1][2], P[2][2]) / B); z <= Math.floor(Math.max(P[0][2], P[1][2], P[2][2]) / B); z++) { const k = y * 4096 + z; if (!m.has(k)) m.set(k, []); m.get(k).push(P); } } return m; });
+  const insidePart = (c, p) => {
+    const y = p[1] + 1.3e-4, z = p[2] + 0.7e-4, list = rays[c].get(bucket(y, z)); let n = 0; // a hair off the grid's lines
+    if (list) for (const [a, b, cc] of list) {
+      const d = (b[1] - a[1]) * (cc[2] - a[2]) - (cc[1] - a[1]) * (b[2] - a[2]); if (Math.abs(d) < 1e-14) continue;
+      const u = ((y - a[1]) * (cc[2] - a[2]) - (cc[1] - a[1]) * (z - a[2])) / d, v = ((b[1] - a[1]) * (z - a[2]) - (y - a[1]) * (b[2] - a[2])) / d;
+      if (u < 0 || v < 0 || u + v > 1) continue;
+      if (a[0] + u * (b[0] - a[0]) + v * (cc[0] - a[0]) > p[0]) n++;
+    }
+    return n % 2 === 1;
+  };
+  const parts = part.map((d, c) => {
+    const v = new Float32Array(N), sol = solid.includes(c);
+    for (let i = 0; i < N; i++) {
+      const u = Math.sqrt(d[i]);
+      if (u <= Math.abs(val[i]) + 0.5 * h) v[i] = val[i];
+      else if (sol && val[i] < 0 && u < band * 0.8 && insidePart(c, [lo[0] + (i % n[0]) * h, lo[1] + (Math.floor(i / n[0]) % n[1]) * h, lo[2] + Math.floor(i / (n[0] * n[1])) * h])) v[i] = -u;
+      else v[i] = u;
+    }
+    return sampler(v);
+  });
   return { f, lo, hi, h, blur: (r) => sampler(blurred(r).val), parts };
 }

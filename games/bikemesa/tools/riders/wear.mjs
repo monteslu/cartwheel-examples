@@ -1,6 +1,6 @@
 // What the riders wear, as signed distance functions round a body in the game's rest pose (body.mjs): a T-shirt or a
-// long-sleeved shirt, cargo shorts or jeans, crew socks, low-top canvas shoes, a baseball cap worn backwards, the hair
-// and a chin beard. Each piece is {f, col(p, n), lo, hi, h, err, mat, weigh} for make-riders.mjs to mesh and skin.
+// long-sleeved shirt, cargo shorts or jeans, crew socks, low-top canvas shoes, a baseball cap worn backwards and the
+// brows (the hair and the chin beard are hair.mjs). Each piece is {f, col(p, n), lo, hi, h, err, mat, weigh} for make-riders.mjs to mesh and skin.
 //
 // F is the body's field (field.mjs): F.full, F.trunk, F.head, F.arm[sz], F.leg[sz] (sz +1 / -1).
 import { sub, add, mul, dot, norm, cross, len, clamp, smooth, lerp, joints, REST, HIP_Y, LEG, ANKLE_Y, SHOULDER_Y } from './body.mjs';
@@ -26,7 +26,11 @@ export function shirtOf(S, F, bottoms) {
   const off = slim ? 0.009 : 0.011, hemY = HIP_Y - 0.052;
   // the cloth hangs from the chest and the shoulder blades instead of following the waist in
   const zlim = slim ? 0.138 : 0.152;
-  const hang1 = (p) => { const d0 = F.core(p); let d = 1e9; for (let k = 1; k <= 14; k++) d = smin(d, F.core([p[0], p[1] + k * 0.022, p[2]]) + k * 0.0011, 0.004); return Math.min(d0, d + 1.5 * Math.max(0, Math.abs(p[2]) - zlim)); };
+  // (it hangs from the chest and the back, not from the arm pit: what is above a point is looked up no further out than
+  // the flank, or the ragged edge of the body's field where the arm joins it hung down the side as a torn strip)
+  const zc = zlim - 0.012;
+  const hang1 = (p) => { const az = Math.abs(p[2]), zq = az > zc ? Math.sign(p[2]) * zc : p[2], side = Math.max(0, az - zc), pit = side > 0 ? smooth(SHOULDER_Y - 0.4, SHOULDER_Y - 0.33, p[1]) * smooth(SHOULDER_Y - 0.02, SHOULDER_Y - 0.06, p[1]) : 0;
+    const d0 = pit > 0 ? lerp(F.core(p), F.core([p[0], p[1], zq]) + side, pit) : F.core(p); let d = 1e9; for (let k = 1; k <= 14; k++) d = smin(d, F.core([p[0], p[1] + k * 0.022, zq]) + side + k * 0.0011, 0.012); return Math.min(d0, d + 1.5 * Math.max(0, Math.abs(p[2]) - zlim)); };
   // cloth does not print the muscles under it: the body's shape, evened out over a couple of centimetres
   const hang = (p) => { const e = 0.014; return 0.4 * hang1(p) + 0.15 * (hang1([p[0], p[1] + e, p[2]]) + hang1([p[0], p[1] - e, p[2]]) + hang1([p[0], p[1], p[2] + e]) + hang1([p[0], p[1], p[2] - e])); };
   const neckA = [0.004, SHOULDER_Y - 0.02, 0], neckB = [0.03, SHOULDER_Y + 0.14, 0], neckR = S.neckR ?? 0.064;
@@ -65,23 +69,34 @@ export function shirtOf(S, F, bottoms) {
   };
   // the seam where a sleeve is set in: round the arm at the shoulder's point
   const seam = (A, p) => { const q = sub(p, A.T.S), t = dot(q, A.du), r = len(sub(q, mul(A.du, t))); return band(t + 0.012 - 0.25 * Math.max(0, p[1] - A.T.S[1]), 0.0035) * smooth(0.13, 0.1, r) * smooth(0.14, 0.17, Math.abs(p[2])); };
+  let DENT = true;
   const body = (p) => {
     let d = hang(p) - off;
     // over the waistband, not into it
     if (p[1] < HIP_Y + 0.16) d = smin(d, bottoms.f(p) - 0.0115 + 0.22 * Math.max(0, p[1] - (HIP_Y - 0.02)), 0.045);
     d += folds(p) * smooth(HIP_Y - 0.06, HIP_Y + 0.06, p[1]);
     // the hanging arms rest against the cloth: it gives way to them instead of passing through
-    for (const A of arms) if (p[2] * A.sz > 0.08) d = smax(d, -A.rest(p), 0.01);
+    // (a shallow, soft dent: a deep one was a dark ragged crease down the flank when the arms were on the bars)
+    if (DENT) for (const A of arms) if (p[2] * A.sz > 0.08) d = Math.min(smax(d, -A.rest(p), 0.03), d + 0.008);
+    // but never down to what it covers: a thin layer stays over the body and the waistband under the arm
+    d = Math.min(d, hang(p) - 0.0045);
+    if (p[1] < HIP_Y + 0.16) d = Math.min(d, bottoms.f(p) - 0.004);
     d = smax(d, hemY - p[1], 0.005);
     // the hem: a turned edge, a stitch line above it
     d -= 0.0012 * band(p[1] - hemY - 0.008, 0.008);
     return d;
   };
+  const SPLIT = 0.09; // how far down the upper arm a long sleeve's own piece starts
+  const fSleeves = (p) => { let d = 0.5; for (const A of arms) if (p[2] * A.sz > 0.06) d = Math.min(d, smax(sleeve(A, p) - 0.0016 + armFold(A, p), SPLIT - along(p, A.T.S, A.du), 0.003)); return smax(d, -(F.trunk(p) + 0.004), 0.002); }; // (none of it inside the body: the arm's field is the body's where the two touch)
   const f = (p) => {
     let d = body(p);
     for (const A of arms) if (p[2] * A.sz > 0.06) {
       // joined to the body round the arm hole only: further down a sleeve is its own cloth, a gap from the body's
-      d = smin(d, sleeve(A, p) + armFold(A, p), 0.014 * smooth(0.13, 0.07, along(p, A.T.S, A.du)));
+      // (a long sleeve is on the body only as far as the arm pit: the rest of it is a piece of its own, below, so no triangle joins
+      // the cloth on the arm to the cloth on the flank it hangs against, to be pulled out into a tear when the arm goes to the bars)
+      const t = along(p, A.T.S, A.du);
+      const sl = sleeve(A, p) + armFold(A, p);
+      d = smin(d, long ? smax(sl, t - SPLIT - 0.014, 0.003) : sl, 0.014 * smooth(0.13, 0.07, t));
       d += 0.0011 * seam(A, p);
     }
     const nk = neck(p);
@@ -90,7 +105,8 @@ export function shirtOf(S, F, bottoms) {
     d = smax(d, -nk, 0.003);
     return smax(d, p[1] - (SHOULDER_Y + 0.085), 0.004);
   };
-  const sh = shade(f, 0.014, 0.5);
+  // the shading in the folds is the cloth's own, not the dent's: the arm is not there when the rider rides
+  const sh = shade((p) => { const was = DENT; DENT = false; const d = f(p); DENT = was; return d; }, 0.014, 0.5);
   const col = (p, n) => {
     let k = sh(p, n) * (0.94 + 0.12 * (N3(p, 30) + 0.5));
     const nk = neck(p);
@@ -104,7 +120,9 @@ export function shirtOf(S, F, bottoms) {
   };
   /** is a point of the shirt's surface on a sleeve (its arm's side) rather than on the body */
   const onSleeve = (p) => { for (const A of arms) if (p[2] * A.sz > 0.06 && sleeve(A, p) < body(p) - 0.001) return true; return false; };
-  return { onSleeve, name: 'shirt', f, col, mat: 'shirt', lo: [-0.26, hemY - 0.02, -0.36], hi: [0.3, SHOULDER_Y + 0.11, 0.36], h: 0.005, err: 0.0024, weigh: 'body' };
+  const shS = shade(fSleeves, 0.014, 0.5);
+  const extra = long ? [{ name: 'sleeves', f: fSleeves, col: (p, n) => { const k = shS(p, n) * (0.94 + 0.12 * (N3(p, 30) + 0.5)); return [k, k, k]; }, mat: 'shirt', lo: [-0.26, HIP_Y - 0.1, -0.36], hi: [0.3, SHOULDER_Y + 0.05, 0.36], h: 0.005, err: 0.0022, weigh: 'body' }] : [];
+  return { extra, onSleeve, name: 'shirt', f, col, mat: 'shirt', lo: [-0.26, hemY - 0.02, -0.36], hi: [0.3, SHOULDER_Y + 0.11, 0.36], h: 0.004, err: 0.0013, weigh: 'body', hemY };
 }
 
 // ── shorts and jeans ──
@@ -272,169 +290,22 @@ export function hairline(K, S) {
     y = lerp(y, ear, smooth(0.95, 1.35, a));
     y = lerp(y, nape, smooth(1.75, 2.35, a));
     // the temples' corners go back a little; a sideburn comes down in front of the ear
-    y += 0.012 * Math.exp(-(((a - 0.82) / 0.16) ** 2));
-    y -= (H.burn ?? 0.03) * Math.exp(-(((a - 1.22) / 0.1) ** 2));
+    y += (H.recede ?? 0.012) * Math.exp(-(((a - 0.82) / 0.16) ** 2));
+    y -= (H.burn ?? 0.03) * Math.exp(-(((a - 1.22) / 0.13) ** 2));
     return y;
   };
 }
 
-// ── hair ──
-/**
- * Hair in layers of flat locks: each lock a ribbon of strands laid over the scalp from its root (wide across, thin
- * through, narrowing to its tip), later locks lying over earlier ones, a combed layer under them all so no scalp shows.
- * Each lock carries the strand texture along its length (hair-tex.mjs), and a card past its tip, cut to strands by the
- * texture's alpha, makes the ends and the hairline fine. S.hair: {len: [front, side, back] (m), lift (how far the
- * locks stand off the scalp), locks, wide, thin, cover: 'crop' | 'ears', gravity, sweep, cards (how far a card runs
- * past its lock's tip; 0 none)}. Returns the piece, with uvOf(p) for make-riders.mjs and cards (a mesh).
- */
-export function hairOf(S, F, K) {
-  const HS = S.hair, { C } = K, line = hairline(K, S), base = lin(S.hairCol);
-  const head = (p) => F.head(p);
-  const whorl = add(C, [-0.045, 0.09, 0.012]); // the crown, where the hair turns from
-  const rnd = (i, k) => { const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
-  const onScalp = (dir) => trace(head, add(C, mul(dir, 0.25)), mul(dir, -1), 0.3);
-  const crop = HS.cover === 'crop', NL = HS.locks, browY = C[1] + (HS.browAt ?? 0.022);
-  const locks = [];
-  for (let i = 0; i < NL; i++) {
-    // roots spread over the scalp (a golden spiral from the crown), each lock combed away from the crown and down
-    const t = (i + 0.5) / NL, polar = Math.acos(1 - 1.25 * t), az = i * 2.39996 + 0.4 * rnd(i, 1);
-    const up = norm(sub(whorl, C)), e1 = norm(cross(up, [0, 0, 1])), e2 = cross(up, e1);
-    const dir = norm(add(mul(up, Math.cos(polar)), add(mul(e1, Math.sin(polar) * Math.cos(az)), mul(e2, Math.sin(polar) * Math.sin(az)))));
-    const root = onScalp(dir);
-    if (root[1] < line(root) + 0.004) continue;
-    const a = Math.abs(Math.atan2(root[2], root[0] - C[0]));
-    const region = a < 0.9 ? 0 : a < 2.0 ? 1 : 2; // front, sides, back
-    const L = HS.len[region] * (0.8 + 0.4 * rnd(i, 2));
-    const pts = [], nrm = [], wide = [], thin = [];
-    let p = root, n = gradient(head, p, 0.004);
-    const steps = Math.max(2, Math.round(L / 0.012)), seg = L / steps;
-    let flow = sub(p, whorl); flow = sub(flow, mul(n, dot(flow, n)));
-    if (len(flow) < 1e-4) flow = [1, 0, 0.3];
-    flow = norm(flow);
-    // the fringe is swept to one side, the rest a little either way
-    const sweep = region === 0 ? (HS.fringeSweep ?? 0.8) * (0.6 + 0.5 * rnd(i, 3)) : (HS.sweep ?? 0.25) * (rnd(i, 3) - 0.5) * 2;
-    const far = smooth(0.03, 0.09, len(sub(root, whorl))), tipLift = region === 0 ? 0 : (HS.tipLift ?? 0) * far;
-    const lift0 = HS.lift * (0.5 + 1.0 * rnd(i, 4)) * (0.5 + 0.5 * far), w0 = (HS.wide ?? 0.016) * (0.8 + 0.4 * rnd(i, 5)), t0 = (HS.thin ?? 0.0045) * (0.85 + 0.3 * rnd(i, 7));
-    for (let k = 0; k <= steps; k++) {
-      const u = k / steps;
-      pts.push(add(p, mul(n, lift0 * Math.sin(Math.min(1, u * 1.3) * PI * 0.5) + tipLift * u * u)));
-      nrm.push(n); wide.push(w0 * (1 - 0.8 * u ** 2.5)); thin.push(t0 * (1 - 0.55 * u * u));
-      if (k === steps) break;
-      const side = cross(n, flow);
-      const d = norm(add(add(flow, mul(side, sweep * (1 - 0.5 * u))), [0, -(HS.gravity ?? 0.5) * (0.3 + u), 0]));
-      const q = add(p, mul(d, seg)), dq = head(q);
-      if (dq < 0.03) { const g = gradient(head, q, 0.004); p = sub(q, mul(g, dq)); n = g; flow = norm(sub(d, mul(g, dot(d, g)))); } else { p = q; flow = d; }
-      // short hair stops at the hairline; a fringe stops over the brows, clear of the eyes
-      if (crop && p[1] < line(p) + 0.006) break;
-      if (p[0] > C[0] + 0.03 && Math.abs(p[2]) < 0.075 && p[1] < browY) break;
-    }
-    if (pts.length < 2) continue;
-    locks.push({ pts, nrm, wide, thin, seed: rnd(i, 6), region });
-  }
-  // the locks' segments: a flat round about each (wide across the scalp, thin off it)
-  const segs = [];
-  locks.forEach((l, li) => {
-    let run = 0; const lens = []; for (let k = 0; k + 1 < l.pts.length; k++) { lens.push(run); run += len(sub(l.pts[k + 1], l.pts[k])); }
-    for (let k = 0; k + 1 < l.pts.length; k++) {
-      const a = l.pts[k], b = l.pts[k + 1], ab = sub(b, a), L = len(ab), t = mul(ab, 1 / L), n = norm(sub(l.nrm[k], mul(t, dot(l.nrm[k], t)))), bn = cross(t, n);
-      segs.push({ li, a, ab, L, t, n, bn, w0: l.wide[k], w1: l.wide[k + 1], t0: l.thin[k], t1: l.thin[k + 1], s0: lens[k] / run, s1: (lens[k] + L) / run, c: mul(add(a, b), 0.5), R: L / 2 + l.wide[k] + 0.014 });
-    }
-  });
-  const segD = (s, p) => {
-    const pa = sub(p, s.a), h = clamp(dot(pa, s.t) / s.L), q = sub(pa, mul(s.t, h * s.L));
-    const w = lerp(s.w0, s.w1, h), th = lerp(s.t0, s.t1, h), x = dot(q, s.bn), y = dot(q, s.n), z = dot(q, s.t);
-    const k0 = Math.hypot(x / w, y / th, z / th), k1 = Math.hypot(x / (w * w), y / (th * th), z / (th * th));
-    return { d: k1 > 1e-9 ? (k0 * (k0 - 1)) / k1 : -th, h, x, w };
-  };
-  const G = 0.03, cells = new Map(), key = (x, y, z) => x + 1000 * (y + 1000 * z);
-  segs.forEach((s, i) => {
-    const r = s.R;
-    for (let x = Math.floor((s.c[0] - r) / G); x <= Math.floor((s.c[0] + r) / G); x++) for (let y = Math.floor((s.c[1] - r) / G); y <= Math.floor((s.c[1] + r) / G); y++) for (let z = Math.floor((s.c[2] - r) / G); z <= Math.floor((s.c[2] + r) / G); z++) {
-      const k = key(x + 500, y + 500, z + 500); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(i);
-    }
-  });
-  const near = (p) => cells.get(key(Math.floor(p[0] / G) + 500, Math.floor(p[1] / G) + 500, Math.floor(p[2] / G) + 500));
-  const under = HS.under ?? 0.006;
-  let last = null;
-  const f = (p) => {
-    const hd = head(p);
-    if (hd > 0.09) return hd - 0.06;
-    // the combed layer: on the scalp above the hairline, thinning to nothing at it (the line itself is locks and cards)
-    const edge = p[1] - line(p);
-    let d = smax(hd - under * smooth(0.0, 0.02, edge) - (crop ? 0 : 0.003 * smooth(0.02, 0.06, edge)), 0.002 - edge, 0.006);
-    let seed = 0.5, uu = 0.2;
-    const list = near(p);
-    if (list) for (const i of list) { const s = segs[i], v = segD(s, p); if (v.d < d + 0.004) { if (v.d < d) { seed = locks[s.li].seed; uu = lerp(s.s0, s.s1, v.h); } d = smin(d, v.d, 0.0035); } }
-    d += 0.0009 * N3(p, 90);
-    d = smax(d, -(hd - 0.0005), 0.002); // never into the face
-    if (HS.capIn) d = Math.max(d, HS.capIn(p));
-    last = { seed, uu };
-    return d;
-  };
-  /** the lock a point of the hair's surface belongs to (-1: the combed layer), for texture coordinates */
-  const lockAt = (p) => { let best = -1, bd = 0.03; const list = near(p); if (list) for (const i of list) { const v = segD(segs[i], p); if (v.d < bd) { bd = v.d; best = segs[i].li; } } return best; };
-  const TILE = 0.05; // metres of hair across one repeat of the strand texture
-  /** texture coordinates of p as part of lock li: u across its strands, v from its root (0) to its tip (0.62: the texture below that is the cards') */
-  const uvOf = (p, li) => {
-    if (li < 0) { const q = sub(p, whorl), az = Math.atan2(q[2], q[0]), r = Math.hypot(q[0], q[2], q[1] * 0.5); return [(az / (2 * PI)) * 14, 0.05 + 0.5 * clamp(r / 0.2)]; } // 14 repeats round the crown: whole, so the seam at the back matches
-    let bd = 1e9, out = [0, 0];
-    for (const s of segs) { if (s.li !== li) continue; const v = segD(s, p); if (v.d < bd) { bd = v.d; out = [locks[li].seed * 13.7 + v.x / TILE, 0.04 + 0.58 * lerp(s.s0, s.s1, v.h)]; } }
-    return out;
-  };
-  const sh = shade(f, 0.01, 0.4);
-  const col = (p, n) => {
-    f(p);
-    const k = sh(p, n), v = 0.9 + 0.2 * last.seed + 0.15 * last.uu;
-    return scale(base, k * v);
-  };
-  // cards: a ribbon over each lock's outer half and on past its tip, where the texture's strands thin out
-  const cards = { pos: [], nrm: [], col: [], uv: [], idx: [] };
-  if (HS.cards) locks.forEach((l, li) => {
-    // only where a lock ends in the open: the fringe, the sides and the nape, not the layers lying on the head
-    const tipP = l.pts[l.pts.length - 1]; if (l.region !== 0 && head(tipP) < 0.012 && tipP[1] > line(tipP) + 0.03) return;
-    if (tipP[1] > l.pts[0][1] - 0.012) return; // and only locks that fall
-    const n = l.pts.length, k0 = Math.max(0, Math.floor(n * 0.45)), ext = HS.cards * (l.region === 0 ? 0.35 : 1) * (0.7 + 0.6 * rnd(li, 11));
-    const path = [], nr = [], wd = [];
-    for (let k = k0; k < n; k++) { path.push(add(l.pts[k], mul(l.nrm[k], l.thin[k] + 0.0012))); nr.push(l.nrm[k]); wd.push(Math.max(l.wide[k], (HS.wide ?? 0.016) * 0.55)); }
-    // past the tip: on along the lock's last direction, falling a little
-    const lastD = norm(sub(l.pts[n - 1], l.pts[n - 2]));
-    for (let e = 1; e <= 3; e++) { const q = add(path[path.length - 1], mul(norm(add(lastD, [0, -0.25 * e, 0])), ext / 3)); if (l.region === 0 && q[1] < browY - 0.004) break; path.push(q); nr.push(nr[nr.length - 1]); wd.push(wd[wd.length - 1] * 0.8); }
-    const v0 = cards.pos.length / 3, m = path.length, c = scale(base, 0.95 + 0.2 * l.seed);
-    for (let k = 0; k < m; k++) {
-      const t = norm(sub(path[Math.min(m - 1, k + 1)], path[Math.max(0, k - 1)])), bn = norm(cross(t, nr[k]));
-      for (const sd of [-1, 1]) {
-        cards.pos.push(...add(path[k], mul(bn, sd * wd[k] * 1.1))); cards.nrm.push(...nr[k]); cards.col.push(...c);
-        cards.uv.push(l.seed * 13.7 + (sd * wd[k] * 1.1) / TILE, lerp(0.36, 0.985, k / (m - 1)));
-      }
-    }
-    for (let k = 0; k + 1 < m; k++) { const a = v0 + k * 2; cards.idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-  });
-  return { name: 'hair', f, col, mat: 'hair', lo: [K.back - 0.07, C[1] - 0.2, -0.17], hi: [K.front + 0.06, K.top + 0.07, 0.17], h: 0.003, err: 0.001, weigh: 'head', lockAt: crop ? () => -1 : lockAt, uvOf, cards };
-}
-
 // ── the brows: short hair lying on the brow, soft arches a little raised, thinner for the young ──
 export function browsOf(S, F, eyeY) {
-  const base = scale(lin(S.hairCol), 0.85), k = S.face === 'man' ? 1 : S.face === 'teen' ? 0.86 : 0.76;
+  const base = lin([0.25, 0.19, 0.165]), k = S.face === 'man' ? 1 : S.face === 'teen' ? 0.86 : 0.76;
   const f = (p) => {
     const z = Math.abs(p[2]), t = clamp((z - 0.009) / 0.05);
-    const yc = eyeY + 0.0275 + 0.0042 * Math.sin(t * PI) - 0.0022 * t * t, half = lerp(0.0037, 0.0013, t * t) * k;
+    const yc = eyeY + 0.0275 + 0.0042 * Math.sin(t * PI) - 0.0022 * t * t, half = lerp(0.0033, 0.0009, t ** 1.5) * k;
     const d2 = Math.max(Math.abs(p[1] - yc) - half, 0.009 - z, z - 0.059);
-    return smax(smax(F.head(p) - 0.0027 - 0.0004 * Math.sin(z * 900 + p[1] * 400), d2, 0.0012), 0.06 - p[0], 0.002);
+    return smax(smax(F.head(p) - 0.0017 - 0.0004 * Math.sin(z * 900 + p[1] * 400), d2, 0.0012), 0.06 - p[0], 0.002);
   };
   return { name: 'browhair', f, col: () => base, mat: 'hair', lo: [0.06, eyeY + 0.012, -0.066], hi: [0.135, eyeY + 0.045, 0.066], h: 0.001, err: 0.00025, weigh: 'head' };
-}
-
-// ── the chin beard ──
-export function beardOf(S, F, marks) {
-  const base = lin(S.beardCol), chin = marks.chin; // the chin's front point
-  const f = (p) => {
-    const hd = F.head(p), q = sub(p, chin);
-    const m = Math.exp(-(((q[0] + 0.012) / 0.03) ** 2) - ((q[1] + 0.002) / 0.024) ** 2 - (q[2] / 0.031) ** 2);
-    const clump = 0.0011 * Math.sin(q[2] * 420 + 9 * N3(p, 60)) + 0.0014 * N3(p, 160, nz2);
-    return smax(hd - 0.0042 * smooth(0.22, 0.6, m) + clump, (0.3 - m) * 0.03, 0.004);
-  };
-  const sh = shade(f, 0.006, 0.4);
-  return { name: 'beard', f, col: (p, n) => scale(base, sh(p, n) * (0.7 + 0.9 * (N3(p, 150) + 0.5))), mat: 'hair', lo: add(chin, [-0.07, -0.06, -0.06]), hi: add(chin, [0.03, 0.05, 0.06]), h: 0.0022, err: 0.0005, weigh: 'head' };
 }
 
 // ── the cap: six panels, a button, the bill over the nape, the strap and its opening over the forehead ──

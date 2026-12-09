@@ -1,17 +1,22 @@
-// Writes a built rider (make-riders.mjs) as a .rider file: the close meshes, one a material (the pick screen's), the same
-// in fewer triangles for play (the rider is a hundred or so pixels tall there), and the far mesh, the whole rider in one.
+// Writes a built rider (make-riders.mjs) as a .rider file: the close meshes, one a material (the pick screen's and the art
+// captures'), the same in fewer triangles for play (the rider is a hundred or so pixels tall there; its eyes ride in the
+// skin's mesh), and the far mesh, the whole rider in one.
 import { writeFileSync } from 'node:fs';
 import { simplify } from './sdf.mjs';
-export const MATS = ['skin', 'shirt', 'bottoms', 'gear', 'hair', 'haircard'];
+import { HIP_Y, smooth } from './body.mjs';
+export const MATS = ['skin', 'shirt', 'bottoms', 'gear', 'hair', 'haircard', 'eye'];
 
 const srgb8 = (x) => { const c = Math.min(1, Math.max(0, x)); return Math.round((c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055) * 255); };
-const PLAY_ERR = { shirt: 0.005, bottoms: 0.005, socks: 0.004, shoeL: 0.003, shoeR: 0.003, cap: 0.003, skin: 0.0022 }; // pieces not named are kept whole (the hair, its cards, the brows, the beard)
-const FAR_ERR = { shirt: 0.007, bottoms: 0.007, socks: 0.006, shoeL: 0.004, shoeR: 0.004, hair: 0.006, beard: 0.004, browhair: 0.001, cap: 0.005, skin: 0.004, brows: 0.002 };
+// in play a rider is a hundred or so pixels tall: each piece in as few triangles as keep its outline and its folds at that size
+// (pieces not named are kept whole: the brows; the cards are the ones along the hair's edge)
+const PLAY_ERR = { shirt: 0.0028, sleeves: 0.004, bottoms: 0.0035, socks: 0.006, shoeL: 0.005, shoeR: 0.005, cap: 0.005, skin: 0.004, hair: 0.004, beard: 0.003, browhair: 0.0015 };
+const PLAY_W = [0.03, 0.03, 0.03, 0.12, 0.12, 0.12]; // the shading in the colours counts for less there than the shape
+const FAR_ERR = { shirt: 0.007, sleeves: 0.007, bottoms: 0.007, socks: 0.006, shoeL: 0.004, shoeR: 0.004, hair: 0.006, beard: 0.004, browhair: 0.001, cap: 0.005, skin: 0.004, brows: 0.002 };
 /** the same surface in fewer triangles, each kept vertex with the weights it had */
-async function coarser(m, err) {
+async function coarser(m, err, attrW) {
   const key = (p, i) => `${p[i]},${p[i + 1]},${p[i + 2]}`, at = new Map();
   for (let i = 0; i < m.pos.length; i += 3) at.set(key(m.pos, i), i / 3);
-  const s = await simplify({ pos: m.pos, nrm: m.nrm, col: m.col, idx: m.idx }, err);
+  const s = await simplify({ pos: m.pos, nrm: m.nrm, col: m.col, idx: m.idx }, err, attrW);
   const w = []; for (let i = 0; i < s.pos.length; i += 3) w.push(m.w[at.get(key(s.pos, i))]);
   return { ...s, w };
 }
@@ -35,6 +40,22 @@ function pack(mat, lod, m, flipV = false) {
   for (let i = 0; i < ni; i++, o += 4) b.writeUInt32LE(m.idx[i], o);
   return b;
 }
+/** texture coordinates a vertex, with none split: laid flat along the axis the vertex's normal looks down most (the weave of a
+ *  cloth a hundred pixels tall needs no better, and a split vertex is one more to skin every frame) */
+function flatUV(m, tile = 0.25) {
+  const uv = [];
+  for (let i = 0; i < m.pos.length; i += 3) { const ax = Math.abs(m.nrm[i + 1]) > Math.abs(m.nrm[i]) && Math.abs(m.nrm[i + 1]) > Math.abs(m.nrm[i + 2]) ? 1 : Math.abs(m.nrm[i]) > Math.abs(m.nrm[i + 2]) ? 0 : 2; uv.push((ax === 0 ? m.pos[i + 2] : m.pos[i]) / tile, (ax === 1 ? m.pos[i + 2] : m.pos[i + 1]) / tile); }
+  return uv;
+}
+/** a mesh with only the vertices its triangles use */
+function compact(m) {
+  const map = new Map(), out = { ...m, pos: [], nrm: [], col: [], uv: [], w: [], idx: [] };
+  for (const v of m.idx) {
+    if (!map.has(v)) { map.set(v, out.pos.length / 3); for (let k = 0; k < 3; k++) { out.pos.push(m.pos[v * 3 + k]); out.nrm.push(m.nrm[v * 3 + k]); out.col.push(m.col[v * 3 + k]); } out.uv.push(m.uv[v * 2], m.uv[v * 2 + 1]); out.w.push(m.w[v]); }
+    out.idx.push(map.get(v));
+  }
+  return out;
+}
 const join = (list) => {
   const out = { pos: [], nrm: [], col: [], uv: [], w: [], idx: [], vmat: [] };
   for (const m of list) {
@@ -57,16 +78,23 @@ export async function writeRider(R, path, boxUV) {
   let play = 0;
   for (let mi = 0; mi < MATS.length; mi++) {
     const list = [];
-    for (const m of R.made.filter((x) => x.mat === MATS[mi])) {
+    // in play the eyes are a pixel or two: they ride in the skin's mesh (their colours over the skin's), not a draw of their own
+    const mine = MATS[mi] === 'eye' ? [] : R.made.filter((x) => x.mat === MATS[mi] || (MATS[mi] === 'skin' && x.mat === 'eye'));
+    for (const m of mine) {
+      if (m.mat === 'eye') { list.push({ ...m, col: m.col.map((c, i) => c / R.skinBase[i % 3]), mat: 'skin' }); continue; }
+      if (m.mat === 'haircard') { if (m.play.length) list.push(compact({ ...m, idx: m.play })); continue; } // the cards along the hair's edge
+      if (m.name === 'hair') { const c = await coarser(m.whole, PLAY_ERR.hair, PLAY_W); list.push({ ...m.playUV(c), mat: m.mat }); continue; }
       if (PLAY_ERR[m.name] === undefined) { list.push(m); continue; }
-      const c = { ...(await coarser(m, PLAY_ERR[m.name])), mat: m.mat };
-      list.push(m.name === 'skin' ? c : { ...boxUV(c), mat: m.mat });
+      const c = { ...(await coarser(m, PLAY_ERR[m.name], PLAY_W)), mat: m.mat };
+      // with fewer triangles each, the shirt's hem and the shorts under it no longer nest: the hem stands off a little more
+      if (m.name === 'shirt') for (let i = 0; i < c.pos.length; i += 3) { const k = 0.003 * smooth(HIP_Y + 0.12, HIP_Y + 0.04, c.pos[i + 1]); for (let q = 0; q < 3; q++) c.pos[i + q] += c.nrm[i + q] * k; }
+      list.push(m.name === 'skin' ? c : { ...c, uv: flatUV(c), mat: m.mat });
     }
     if (!list.length) continue;
     const j = join(list); bufs.push(pack(mi, 2, j, MATS[mi].startsWith('hair'))); count++; play += j.idx.length / 3;
   }
   const far = [];
-  for (const m of R.made) { if (m.name === 'haircards') continue; const c = await coarser(m.whole ? { ...m.whole } : m, FAR_ERR[m.name] ?? 0.005); far.push({ ...c, mat: m.mat }); }
+  for (const m of R.made) { if (m.mat === 'haircard') continue; const c = await coarser(m.whole ? { ...m.whole } : m, FAR_ERR[m.name] ?? 0.005); far.push({ ...c, mat: m.mat }); }
   const fj = join(far); bufs.push(pack(255, 1, fj)); count++;
   const head = Buffer.alloc(8); head.write('BMR1', 0, 'latin1'); head.writeUInt32LE(count, 4);
   writeFileSync(path, Buffer.concat([head, ...bufs]));

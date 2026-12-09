@@ -5,17 +5,17 @@
 //
 // --sheet draws contact sheets of each rider (standing, the head, details, riding) on the CPU. --check measures that
 // nothing floats: the fists closed round the bars' line, the soles at the pedals' height, the cap on the hair with no
-// hair through it, every lock of hair rooted on the scalp, and exits 1 when a rider fails. RIDERS_CONTROL=grip (the
-// fists 5 cm off the bar), sole (the shoes 3 cm up), cap (the cap 2 cm up) or hair (a lock off the head) must each fail.
+// hair through it, the hair's shell on the scalp and every hair card rooted on the shell, and exits 1 when a rider fails. RIDERS_CONTROL=grip (the
+// fists 5 cm off the bar), sole (the shoes 3 cm up), cap (the cap 2 cm up) or hair (a piece of hair and a card's root off the head) must each fail.
 //
 // Each rider is the CC0 base figure (cc0/, Quaternius' Universal Base Characters, CC0 1.0) stood in the game's rest
 // pose with its hands closed round the bars (body.mjs), sized and given a face of its own, then dressed in pieces
-// sculpted as signed distance functions round that body (wear.mjs): shirt, shorts or jeans, socks, shoes, hair, and for
-// the first rider a cap and a chin beard. Everything is skinned to the bones models.c already drives (the torso, the
+// sculpted as signed distance functions round that body (wear.mjs): shirt, shorts or jeans, socks, shoes, and for the
+// first rider a cap. The hair and the chin beard are a solid shell with layered cards of strands over it (hair.mjs). Everything is skinned to the bones models.c already drives (the torso, the
 // head, two bones an arm, two a leg, the feet, the cap), so riding, the lean and a crash move it as before. Colours are
 // vertex colours over each material's own colour (the shirt's is the player's, set in models.c).
 //
-// File: "BMR1", u32 mesh count, then per mesh: u32 material (MATS), u32 lod (0 close, 2 play, 1 far), u32 vertices, u32 indices,
+// File: "BMR1", u32 mesh count, then per mesh: u32 material (write.mjs MATS), u32 lod (0 close, 2 play, 1 far), u32 vertices, u32 indices,
 // float32 positions (3), float32 normals (3), float32 uvs (2), u8 colours (4: sRGB r g b, material), u8 joints (4),
 // u8 weights (4, summing to 255), u32 indices. The far mesh is the whole rider in one (its colours' fourth byte names
 // each vertex's material, for models.c to tint).
@@ -25,15 +25,16 @@ import { fileURLToPath } from 'node:url';
 import { buildBody, skin, ridePose, smoothNormals, BONES, BI, REST, joints, sub, add, mul, dot, norm, cross, len, clamp, smooth, lerp, HIP_Y, LEG, SHOULDER_Y, HEAD_Y, ANKLE_Y } from './body.mjs';
 import { meshField } from './field.mjs';
 import { mesh as surfaceNets, simplify } from './sdf.mjs';
-import { shirtOf, bottomsOf, socksOf, shoeOf, hairOf, beardOf, browsOf, capOf, skullOf, hairline, lin } from './wear.mjs';
+import { shirtOf, bottomsOf, socksOf, shoeOf, browsOf, capOf, skullOf, hairline, lin } from './wear.mjs';
+import { hairOf, beardOf } from './hair.mjs';
 import { sheet } from './raster.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = process.env.RIDERS_OUT || join(HERE, '..', '..', 'assets', 'riders');
 import { writeRider, MATS } from './write.mjs';
 const SKIN = [0.62, 0.416, 0.27]; // models.c's skin (sRGB), the same for all three
-// the hair: black-brown; this is the mesh's colour under the strand texture's shades (hair-tex.mjs), which darken it
-const HAIR = [0.125, 0.088, 0.068];
+// the hair: black, a touch cool; this is the mesh's colour under the strand texture's shades (hair-tex.mjs), which vary it
+const HAIR = [0.072, 0.072, 0.082];
 
 // ── the riders: what tells them apart is models.c's old header, kept item by item ──
 export const RIDERS = [
@@ -41,20 +42,20 @@ export const RIDERS = [
     // short black hair, a short dark-brown chin beard
     name: 'r0', fit: 'regular', girth: { arm: 0.86, leg: 0.93, torso: 0.97, hand: 0.9, neck: 0.88 },
     top: 'tee', bottom: 'shorts', bottomCol: [0.66, 0.58, 0.4], socks: true, shoeCol: [0.05, 0.05, 0.055], shoeWorn: [0.13, 0.13, 0.135],
-    hairCol: HAIR, hair: { cover: 'crop', len: [0.016, 0.012, 0.012], lift: 0.002, wide: 0.008, thin: 0.003, locks: 420, gravity: 0.05, sweep: 0.5, under: 0.005, cards: 0 },
-    hairline: { front: 0.05, temple: 0.044, ear: 0.014, nape: 0.082, burn: 0.034 },
-    cap: true, beardCol: [0.15, 0.1, 0.075], face: 'man', shirtTint: [0.07, 0.07, 0.075] },
+    hairCol: HAIR, hair: { style: 'crop', thick: { top: 0.0055, side: 0.0055, back: 0.0055 }, roots: 0, edge: 690, wide: 0.0058, over: [0.002, 0.007], sweep: 0.25, gravity: 0.2 },
+    hairline: { front: 0.05, temple: 0.044, ear: 0.014, nape: 0.082, burn: 0.026, recede: 0.006 },
+    cap: true, beardCol: [0.2, 0.135, 0.095], face: 'man', shirtTint: [0.07, 0.07, 0.075] },
   { // the slim one: the player's T-shirt (red in the first seat), darker khaki cargo shorts, white socks, brown shoes,
     // black medium-length hair
     name: 'r1', fit: 'slim', girth: { arm: 0.74, leg: 0.8, torso: 0.83, hand: 0.84, neck: 0.74 }, neckR: 0.053,
     top: 'tee', bottom: 'shorts', bottomCol: [0.52, 0.45, 0.31], socks: true, shoeCol: [0.32, 0.17, 0.085], shoeWorn: [0.44, 0.26, 0.14], shoeScale: [0.93, 0.9],
-    hairCol: HAIR, hair: { cover: 'ears', len: [0.07, 0.075, 0.085], lift: 0.009, wide: 0.017, thin: 0.005, locks: 190, gravity: 0.75, sweep: 0.12, fringeSweep: 0.8, tipLift: 0.004, cards: 0.022 },
+    hairCol: HAIR, hair: { style: 'mop', thick: { top: 0.014, side: 0.012, back: 0.014 }, cut: { fringe: 0.03, side: -0.02, back: -0.066, tilt: 0.05 }, roots: 150, edge: 84, wide: 0.024, over: [0.006, 0.018], sweep: 0.12, fringeSweep: 0.5, gravity: 0.6, tip: 0.055 },
     hairline: { front: 0.056, temple: 0.05, ear: 0.014, nape: 0.088, burn: 0.03 },
     face: 'boy', shirtTint: [0.85, 0.11, 0.095] },
   { // the one in jeans: a near-black long-sleeved shirt, blue jeans, black shoes, fuller and longer black hair
     name: 'r2', fit: 'regular', girth: { arm: 0.8, leg: 0.88, torso: 0.93, hand: 0.88, neck: 0.8 }, neckR: 0.056,
     top: 'long', bottom: 'jeans', bottomCol: [0.035, 0.105, 0.37], socks: false, shoeCol: [0.05, 0.05, 0.055], shoeWorn: [0.13, 0.13, 0.135],
-    hairCol: HAIR, hair: { cover: 'ears', len: [0.09, 0.105, 0.118], lift: 0.015, wide: 0.02, thin: 0.006, locks: 210, gravity: 0.7, sweep: 0.12, fringeSweep: 0.9, tipLift: 0.006, cards: 0.028 },
+    hairCol: HAIR, hair: { style: 'mop', thick: { top: 0.024, side: 0.021, back: 0.024 }, cut: { fringe: 0.029, side: -0.05, back: -0.096, tilt: -0.06 }, roots: 170, edge: 92, wide: 0.028, over: [0.008, 0.024], sweep: 0.14, fringeSweep: 0.65, gravity: 0.6, tip: 0.065 },
     hairline: { front: 0.056, temple: 0.05, ear: 0.014, nape: 0.092, burn: 0.03 },
     face: 'teen', shirtTint: [0.035, 0.035, 0.04] },
 ];
@@ -71,10 +72,10 @@ function faceFn(kind, K) {
     // a friendly face, for all three: a slight smile (the mouth's corners up and back, the cheeks lifted over them), the
     // eyes a little more open with the lower lids raised by the smile
     for (const s of [1, -1]) {
-      const g = G3(p, [mouth[0] - 0.008, mouth[1], s * 0.028], [0.02, 0.012, 0.013]); p[1] += 0.0058 * g; p[0] -= 0.0022 * g; p[2] += s * 0.0022 * g;
-      const ch = G3(p, [0.092, eyeY - 0.042, s * 0.046], [0.024, 0.02, 0.024]); p[1] += 0.0032 * ch; p[0] += 0.0026 * ch;
-      const ul = G3(p, [0.097, eyeY + 0.0085, s * 0.034], [0.012, 0.0045, 0.016]); p[1] += 0.0016 * ul;
-      const ll = G3(p, [0.095, eyeY - 0.009, s * 0.034], [0.012, 0.005, 0.016]); p[1] += 0.0009 * ll;
+      const g = G3(p, [mouth[0] - 0.008, mouth[1], s * 0.028], [0.024, 0.016, 0.017]); p[1] += 0.0046 * g; p[0] -= 0.0016 * g; p[2] += s * 0.0018 * g;
+      const ch = G3(p, [0.092, eyeY - 0.042, s * 0.046], [0.026, 0.022, 0.026]); p[1] += (0.0032 - 0.001 * young) * ch; p[0] += (0.0026 - 0.0008 * young) * ch;
+      const ul = G3(p, [0.097, eyeY + 0.0085, s * 0.034], [0.012, 0.0045, 0.016]); p[1] += 0.0023 * ul;
+      const ll = G3(p, [0.095, eyeY - 0.009, s * 0.034], [0.012, 0.005, 0.016]); p[1] += 0.0005 * ll;
     }
     { const g = G3(p, [mouth[0], mouth[1] - 0.004, 0], [0.02, 0.008, 0.012]); p[1] -= 0.0012 * g; } // the lower lip's middle stays: the line curves
     if (young) {
@@ -119,7 +120,7 @@ function fitSphere(pts) {
   return { c, r: Math.sqrt(A[3][4] / A[3][3] + dot(c, c)) };
 }
 function eyeOf(c, r, sz, S) {
-  const iris = lin([0.34, 0.19, 0.09]), irisOut = lin([0.13, 0.07, 0.035]), white = lin([0.92, 0.9, 0.87]), pupil = [0.004, 0.003, 0.003];
+  const iris = lin([0.42, 0.24, 0.11]), irisOut = lin([0.15, 0.08, 0.04]), white = lin([0.95, 0.93, 0.9]), pupil = [0.004, 0.003, 0.003];
   const rings = [[0, pupil], [0.165, pupil], [0.175, iris], [0.3, mulc(iris, 1.25)], [0.4, irisOut], [0.43, mulc(irisOut, 0.5)], [0.445, white], [0.8, white], [1.25, mulc(white, 0.72)]];
   const gaze = norm([1, -0.02, -0.035 * sz]), e1 = norm(cross(gaze, [0, 1, 0])), e2 = cross(e1, gaze), N = 20;
   const pos = [], nrm = [], col = [], idx = [];
@@ -129,7 +130,7 @@ function eyeOf(c, r, sz, S) {
   const h0 = pos.length / 3, hd = norm(add(gaze, add(mul(e2, 0.2), [0, 0, 0.16]))), hc = add(c, mul(hd, r * 1.004));
   const u = norm(cross(hd, [0, 1, 0])), v = cross(u, hd);
   pos.push(...hc); nrm.push(...hd); col.push(1, 1, 1);
-  for (let i = 0; i < 8; i++) { const t = (i / 8) * 2 * Math.PI; pos.push(...add(hc, add(mul(u, 0.0021 * Math.cos(t)), mul(v, 0.0021 * Math.sin(t))))); nrm.push(...hd); col.push(1, 1, 1); }
+  for (let i = 0; i < 8; i++) { const t = (i / 8) * 2 * Math.PI; pos.push(...add(hc, add(mul(u, 0.003 * Math.cos(t)), mul(v, 0.003 * Math.sin(t))))); nrm.push(...hd); col.push(1, 1, 1); }
   for (let i = 0; i < 8; i++) idx.push(h0, h0 + 1 + i, h0 + 1 + (i + 1) % 8);
   // wind outward
   for (let t = 0; t < idx.length; t += 3) { const P = (i) => [pos[idx[i] * 3], pos[idx[i] * 3 + 1], pos[idx[i] * 3 + 2]]; if (dot(cross(sub(P(t + 1), P(t)), sub(P(t + 2), P(t))), sub(P(t), c)) < 0) { const x = idx[t + 1]; idx[t + 1] = idx[t + 2]; idx[t + 2] = x; } }
@@ -169,8 +170,8 @@ function bodyWeigher(body, classOf) {
 }
 const top4 = (w) => { const t = w.filter((x) => x[1] > 0.004).sort((a, b) => b[1] - a[1]).slice(0, 4), s = t.reduce((q, x) => q + x[1], 0) || 1; return t.map(([b, x]) => [b, x / s]); };
 
-/** the hair's texture coordinates: each triangle takes the lock under its middle and is laid out along that lock, its
- *  vertices split where neighbouring triangles belong to different locks */
+/** the hair shell's texture coordinates (P.uvOf: the strands run out from the crown), its vertices split along the one
+ *  seam where the turn round the crown closes */
 function lockUV(m, w, P) {
   const out = { pos: [], nrm: [], col: [], uv: [], w: [], idx: [] }, map = new Map();
   for (let t = 0; t < m.idx.length; t += 3) {
@@ -178,13 +179,13 @@ function lockUV(m, w, P) {
     const li = P.lockAt([(Q[0][0] + Q[1][0] + Q[2][0]) / 3, (Q[0][1] + Q[1][1] + Q[2][1]) / 3, (Q[0][2] + Q[1][2] + Q[2][2]) / 3]);
     const uv = Q.map((q) => P.uvOf(q, li));
     // the combed layer's coordinates go round the crown: a triangle over the seam takes the far side's turn
-    const wrap = li < 0 && Math.max(uv[0][0], uv[1][0], uv[2][0]) - Math.min(uv[0][0], uv[1][0], uv[2][0]) > 7;
+    const wrap = li < 0 && Math.max(uv[0][0], uv[1][0], uv[2][0]) - Math.min(uv[0][0], uv[1][0], uv[2][0]) > P.rep / 2;
     for (let k = 0; k < 3; k++) {
       const up = wrap && uv[k][0] < 0, key = I[k] + ':' + li + (up ? '+' : '');
       if (!map.has(key)) {
         map.set(key, out.pos.length / 3);
         out.pos.push(...Q[k]); out.nrm.push(m.nrm[I[k] * 3], m.nrm[I[k] * 3 + 1], m.nrm[I[k] * 3 + 2]); out.col.push(m.col[I[k] * 3], m.col[I[k] * 3 + 1], m.col[I[k] * 3 + 2]);
-        out.uv.push(uv[k][0] + (up ? 14 : 0), uv[k][1]); out.w.push(w[I[k]]);
+        out.uv.push(uv[k][0] + (up ? P.rep : 0), uv[k][1]); out.w.push(w[I[k]]);
       }
       out.idx.push(map.get(key));
     }
@@ -254,18 +255,19 @@ async function build(ri, sheetDir) {
     return m === BI.torso ? 0 : m === BI.head ? 1 : m === BI.uarmL || m === BI.farmL ? 2 : m === BI.uarmR || m === BI.farmR ? 3 : m === BI.thighL || m === BI.shinL || m === BI.footL ? 4 : 5;
   };
   const isSkin = (t) => body.part[body.idx[t * 3]] === 2;
-  const fld = meshField(body.pos, body.idx, 0.006, 0.05, isSkin, triClass, 6);
+  const fld = meshField(body.pos, body.idx, 0.006, 0.05, isSkin, triClass, 6, [0]); // (the trunk solid where the hanging arms press into it)
   const trunkAndHead = (p) => Math.min(fld.parts[0](p), fld.parts[1](p));
   const core = (p) => Math.min(fld.parts[0](p), fld.parts[4](p), fld.parts[5](p));
   const F = { full: fld.f, trunk: fld.parts[0], core, head: trunkAndHead, arm: { 1: fld.parts[2], [-1]: fld.parts[3] }, leg: { 1: fld.parts[4], [-1]: fld.parts[5] } };
   const K = skullOf(body.marks);
   // the pieces
   const bottoms = bottomsOf(S, F);
-  const pieces = [shirtOf(S, F, bottoms), bottoms];
+  const shirt = shirtOf(S, F, bottoms);
+  const pieces = [shirt, ...shirt.extra, bottoms];
   if (S.socks) pieces.push(socksOf(S, F));
   pieces.push(shoeOf(S, 1), shoeOf(S, -1));
   const cap = S.cap ? capOf(S, F, K) : null;
-  if (cap) S.hair.capIn = (p) => (p[1] > cap.rimY(p) - 0.004 ? cap.inner(p) : -1);
+  if (cap) { S.hair.capIn = (p) => (p[1] > cap.rimY(p) - 0.004 ? cap.inner(p) : -1); S.hair.capRim = cap.rimY; }
   const hair = hairOf(S, F, K);
   pieces.push(hair);
   if (S.beardCol) pieces.push(beardOf(S, F, body.marks));
@@ -288,16 +290,22 @@ async function build(ri, sheetDir) {
         let allow;
         if (P.name === 'shirt') {
           const arm = F.arm[sz](p) < F.trunk(p) + 0.004;
-          const lap = p[1] < HIP_Y + 0.04; // the hem lies on the thighs and goes with them a little
           // a sleeve past the arm pit rides the arm alone: the hanging wrist is beside the hip, whose weights would web it to the body
           const J = joints(sz), down = dot(sub(p, J.S), norm(sub(J.E, J.S))), sleeveOnly = down > 0.1 && P.onSleeve(p);
-          allow = (b) => (!sleeveOnly && (b === BI.torso || b === BI.head)) || (lap && !sleeveOnly && side(b) === sz && BONES[b].startsWith('thigh')) || ((sleeveOnly || (arm && down < 0.1)) && side(b) === sz && (BONES[b].startsWith('uarm') || (S.top === 'long' && BONES[b].startsWith('farm'))));
-        } else if (P.name === 'bottoms') allow = (b) => b === BI.torso || (side(b) === sz && /^(thigh|shin)/.test(BONES[b]));
+          allow = (b) => (!sleeveOnly && (b === BI.torso || b === BI.head)) || ((sleeveOnly || (arm && down < 0.1)) && side(b) === sz && (BONES[b].startsWith('uarm') || (S.top === 'long' && BONES[b].startsWith('farm'))));
+        } else if (P.name === 'sleeves') allow = (b) => side(b) === sz && /^(uarm|farm)/.test(BONES[b]);
+        else if (P.name === 'bottoms') allow = (b) => b === BI.torso || (side(b) === sz && /^(thigh|shin)/.test(BONES[b]));
         else allow = (b) => side(b) === sz && /^(shin|foot)/.test(BONES[b]);
-        let x = weigher(p, allow) || [[BI.torso, 1]];
+        let x = weigher(p, allow) || [[P.name === 'sleeves' ? BI[sz > 0 ? 'uarmL' : 'uarmR'] : BI.torso, 1]];
         // weights of bones the piece does not ride on (a forearm's in a T-shirt sleeve, a foot's in a sock) go to their parents
         x = x.map(([b, v]) => [P.name === 'shirt' && S.top !== 'long' && BONES[b].startsWith('farm') ? BI['uarm' + BONES[b].slice(-1)] : P.name === 'bottoms' && BONES[b].startsWith('foot') ? BI['shin' + BONES[b].slice(-1)] : b === BI.head && P.name === 'shirt' ? BI.torso : b, v]);
-        if (P.name === 'shirt') x = x.map(([b, v]) => [b, BONES[b].startsWith('thigh') ? v * 0.55 : v]);
+        if (P.name === 'shirt' && p[1] < HIP_Y + 0.07 && !P.onSleeve(p)) {
+          // over the shorts the shirt goes exactly as they do (the same weights as a point of the shorts there): any other
+          // way and the hip came through the hem when the rider sat, a ragged join. Above them it eases back to the trunk's.
+          const norm1 = (l) => { const s = l.reduce((q, y) => q + y[1], 0) || 1; return l.map(([b, v]) => [b, v / s]); };
+          const lower = weigher(p, (b) => b === BI.torso || (side(b) === sz && /^thigh/.test(BONES[b]))), t = smooth(HIP_Y + 0.07, HIP_Y + 0.01, p[1]);
+          if (lower) x = [...norm1(x).map(([b, v]) => [b, v * (1 - t)]), ...norm1(lower).map(([b, v]) => [b, v * t])];
+        }
         const acc = new Map(); for (const [b, v] of x) acc.set(b, (acc.get(b) || 0) + v);
         w.push(top4([...acc]));
       }
@@ -305,10 +313,9 @@ async function build(ri, sheetDir) {
     if (P.name === 'hair' || P.name === 'beard') rooted(m, F.head);
     let piece = { name: P.name, mat: P.mat, ...m, w, f: P.f };
     if (P.name === 'hair') {
-      piece = { ...piece, ...lockUV(m, w, P), whole: { ...m, w } };
-      const c = P.cards;
-      if (c.idx.length) made.push({ name: 'haircards', mat: 'haircard', ...c, w: Array.from({ length: c.pos.length / 3 }, () => [[BI.head, 1]]) });
+      piece = { ...piece, ...lockUV(m, w, P), whole: { ...m, w }, playUV: (c) => lockUV(c, c.w, P) };
     }
+    if (P.cards && P.cards.idx.length) made.push({ name: P.name + 'cards', mat: 'haircard', ...P.cards, w: Array.from({ length: P.cards.pos.length / 3 }, () => [[BI.head, 1]]) });
     if (P.name === 'browhair') piece.uv = Array.from({ length: (m.pos.length / 3) * 2 }, (_, i) => (i % 2 ? 0.12 + 0.3 * clamp((m.pos[(i >> 1) * 3 + 1] + 0.6 * m.pos[(i >> 1) * 3] - (HEAD_Y + 0.05)) / 0.06) : m.pos[(i >> 1) * 3 + 2] / 0.03));
     if (P.name === 'beard') piece.uv = Array.from({ length: (m.pos.length / 3) * 2 }, (_, i) => (i % 2 ? 0.1 + 0.45 * clamp((body.marks.chin[1] + 0.03 - m.pos[(i >> 1) * 3 + 1] + 0.7 * (body.marks.chin[0] - m.pos[(i >> 1) * 3])) / 0.09) : m.pos[(i >> 1) * 3 + 2] / 0.035));
     made.push(piece);
@@ -331,7 +338,7 @@ async function build(ri, sheetDir) {
       for (const s of [1, -1]) { const g = G3(p, [0.09, HEAD_Y - 0.05, s * 0.05], [0.03, 0.022, 0.026]); c = c.map((x, k) => lerp(x, [1.08, 0.84, 0.8][k], 0.4 * g)); }
       for (const s of [1, -1]) { const g = G3(p, [0.092, HEAD_Y - 0.012, s * 0.033], [0.014, 0.012, 0.02]); c = c.map((x) => x * (1 - 0.1 * g)); }
       const gn = G3(p, [0.11, HEAD_Y - 0.068, 0], [0.012, 0.006, 0.014]); c = c.map((x) => x * (1 - 0.25 * gn));
-      const hl = p[1] - line(p); if (hl > -0.012) c = c.map((x) => x * lerp(1, 0.4, smooth(-0.012, 0.01, hl)));
+      const hl = p[1] - line(p); if (hl > -0.02) c = c.map((x) => x * lerp(1, 0.4, smooth(-0.02, 0.008, hl) ** 1.5));
       if (S.face === 'man') { const jaw = smooth(HEAD_Y - 0.075, HEAD_Y - 0.1, p[1]) * smooth(0.0, 0.05, p[0]) + 0.6 * G3(p, [0.11, HEAD_Y - 0.075, 0], [0.02, 0.008, 0.03]); c = c.map((x, k) => x * (1 - [0.2, 0.17, 0.12][k] * clamp(jaw))); }
     }
     const ao = clamp(F.full([p[0] + n[0] * 0.012, p[1] + n[1] * 0.012, p[2] + n[2] * 0.012]) / 0.012);
@@ -339,7 +346,7 @@ async function build(ri, sheetDir) {
   };
   const eyePts = { 1: [], [-1]: [] };
   for (let i = 0; i < body.w.length; i++) if (body.part[i] === 1) eyePts[body.pos[i * 3 + 2] > 0 ? 1 : -1].push([body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]]);
-  const browC = lin(S.hairCol).map((x) => x * 0.9);
+  const browC = lin([0.2, 0.15, 0.13]); // the lashes: a soft dark line, not ink
   for (let t = 0; t < body.idx.length; t += 3) {
     const I = [body.idx[t], body.idx[t + 1], body.idx[t + 2]], part = body.part[I[0]];
     if (part === 1) continue;                                 // the base's eyes: replaced below
@@ -357,18 +364,20 @@ async function build(ri, sheetDir) {
       dst.idx.push(remap[i]);
     }
   }
+  const eyeM = { pos: [], nrm: [], col: [], w: [], idx: [] };
   for (const sz of [1, -1]) {
-    const sp = fitSphere(eyePts[sz]), e = eyeOf(sp.c, sp.r, sz, S), v0 = skinM.pos.length / 3;
-    // the eye's colours are absolute: divided by the skin's so the material's colour gives them back
-    skinM.pos.push(...e.pos); skinM.nrm.push(...e.nrm); for (let i = 0; i < e.col.length; i += 3) skinM.col.push(e.col[i] / base[0], e.col[i + 1] / base[1], e.col[i + 2] / base[2]);
-    for (let i = 0; i < e.pos.length / 3; i++) skinM.w.push([[BI.head, 1]]);
-    skinM.idx.push(...e.idx.map((i) => i + v0));
+    const sp = fitSphere(eyePts[sz]), e = eyeOf(sp.c, sp.r, sz, S), v0 = eyeM.pos.length / 3;
+    // the eyes are a mesh of their own, in their own colours (white is brighter than any tint of the skin's material can be)
+    eyeM.pos.push(...e.pos); eyeM.nrm.push(...e.nrm); eyeM.col.push(...e.col);
+    for (let i = 0; i < e.pos.length / 3; i++) eyeM.w.push([[BI.head, 1]]);
+    eyeM.idx.push(...e.idx.map((i) => i + v0));
     body.marks.eye[sz] = sp;
   }
+  made.push({ name: 'eyes', mat: 'eye', ...eyeM, uv: new Array((eyeM.pos.length / 3) * 2).fill(0) });
   made.push({ name: 'skin', mat: 'skin', ...skinM }, { name: 'brows', mat: 'hair', ...hairM, uv: Array.from({ length: (hairM.pos.length / 3) * 2 }, (_, i) => (i % 2 ? 0.2 : hairM.pos[(i >> 1) * 3 + 1] / 0.02)) });
   const tris = made.reduce((s, m) => s + m.idx.length / 3, 0);
   console.log(`${S.name}: ${tris} triangles (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
-  return { S, made, body, K, F, cap };
+  return { S, made, body, K, F, cap, skinBase: base };
 }
 
 /** drops the connected pieces of a mesh that do not touch the surface f (a crumb of hair the mesher left in the air) */
@@ -414,6 +423,14 @@ function check(R) {
   if (C === 'hair') near.set(-1, R.F.head([R.K.C[0], R.K.top + 0.06, 0])); // the control: a crumb 6 cm over the crown
   const worst = Math.max(...near.values());
   say(worst < 0.004, `hair: ${near.size} piece(s), the furthest ${(worst * 1000).toFixed(1)} mm from the scalp at its nearest`);
+  // the cards: each one's root on the hair's shell (the beard's on the beard), none grown from the air
+  for (const nm of ['hair', 'beard']) {
+    const cards = R.made.find((m) => m.name === nm + 'cards'), shell = R.made.find((m) => m.name === nm);
+    if (!cards) continue;
+    let far = 0;
+    for (const r of cards.roots) far = Math.max(far, Math.abs(shell.f(C === 'hair' && nm === 'hair' && r === cards.roots[0] ? [r[0], r[1] + 0.03, r[2]] : r)));
+    say(far < 0.005, `${nm} cards: ${cards.roots.length}, the furthest root ${(far * 1000).toFixed(1)} mm from the ${nm}`);
+  }
   const cap = R.made.find((m) => m.name === 'cap'), hairF = R.made.find((m) => m.name === 'hair').f;
   if (cap) {
     // the cap: its inside within a centimetre of the hair all round, and no hair outside it above its rim
@@ -421,18 +438,20 @@ function check(R) {
     let gap = 9, poke = 0;
     for (let i = 0; i < cap.pos.length; i += 3) if (cap.pos[i + 1] > R.K.top - 0.01) gap = Math.min(gap, hairF([cap.pos[i], cap.pos[i + 1] + lift, cap.pos[i + 2]])); // the crown's top over the hair's
     for (let i = 0; i < n; i++) { const p = [hair.pos[i * 3], hair.pos[i * 3 + 1], hair.pos[i * 3 + 2]]; if (p[1] > R.cap.rimY(p) + 0.004 && R.cap.inner(p) > 0.0085) poke++; }
+    const hc = R.made.find((m) => m.name === 'haircards');
+    if (hc) for (let i = 0; i < hc.pos.length; i += 3) { const p = [hc.pos[i], hc.pos[i + 1], hc.pos[i + 2]]; if (p[1] > R.cap.rimY(p) + 0.004 && R.cap.inner(p) > 0.0085) poke++; }
     say(gap < 0.01 && gap > -0.003 && poke === 0, `cap: its crown ${(gap * 1000).toFixed(1)} mm over the hair, ${poke} hair vertices through it`);
   }
   return fails;
 }
 
 // ── previews ──
-const TINT = (S, slot = 0) => ({ haircard: [1, 1, 1], skin: lin(SKIN), shirt: lin(S.name === 'r2' ? S.shirtTint : S.name === 'r1' && slot === 0 ? S.shirtTint : [[0.07, 0.07, 0.075], [0.85, 0.85, 0.82], [0.75, 0.42, 0.1], [0.12, 0.3, 0.5]][slot]), bottoms: [1, 1, 1], gear: [1, 1, 1], hair: [1, 1, 1] });
+const TINT = (S, slot = 0) => ({ haircard: [1, 1, 1], eye: [1, 1, 1], skin: lin(SKIN), shirt: lin(S.name === 'r2' ? S.shirtTint : S.name === 'r1' && slot === 0 ? S.shirtTint : [[0.07, 0.07, 0.075], [0.85, 0.85, 0.82], [0.75, 0.42, 0.1], [0.12, 0.3, 0.5]][slot]), bottoms: [1, 1, 1], gear: [1, 1, 1], hair: [1, 1, 1] });
 function parts(R, pose = null, slot = 0) {
   const tint = TINT(R.S, slot);
-  return R.made.filter((m) => m.name !== 'haircards').map((m) => {
+  return R.made.map((m) => {
     const q = pose ? skin(m, pose) : m, t = tint[m.mat];
-    return { pos: q.pos, nrm: q.nrm, idx: m.idx, col: Float32Array.from(m.col, (x, i) => x * t[i % 3]), rough: m.mat === 'skin' ? 0.6 : 0.92, double: m.name === 'brows' };
+    return { pos: q.pos, nrm: q.nrm, idx: m.idx, col: Float32Array.from(m.col, (x, i) => x * t[i % 3]), rough: m.mat === 'skin' ? 0.6 : 0.92, double: m.name === 'brows' || m.mat === 'haircard' };
   });
 }
 const gripBar = (sz) => { const G = joints(sz).G, pos = [], nrm = [], idx = [], col = []; for (let i = 0; i <= 16; i++) for (const z of [-0.055, 0.055]) { const a = (i / 16) * 2 * Math.PI; pos.push(G[0] + 0.018 * Math.cos(a), G[1] + 0.018 * Math.sin(a), G[2] + z); nrm.push(Math.cos(a), Math.sin(a), 0); col.push(0.02, 0.02, 0.02); } for (let i = 0; i < 16; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); return { pos, nrm, idx, col, double: true }; };

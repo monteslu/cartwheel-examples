@@ -1428,7 +1428,13 @@ static void replay_camera(cw_node cam, const bike_pose *p, float u,
  * the view's own rider close up, in the player select's preview or its wipeout replay (cw_object_set_views: the frame
  * stays one pass) */
 static void views_riders(void) {
+#ifdef BIKEMESA_AUTOPILOT
+  static int art_close = -1; /* art captures put the camera on the rider: the close meshes there too */
+  if (art_close < 0) art_close = getenv("BIKEMESA_ART_CAM") != NULL;
+  models_close(G.state == GS_CHARACTER || art_close);
+#else
   models_close(G.state == GS_CHARACTER); /* the pick screen shows each rider up close, in every triangle */
+#endif
   for (int i = 0; i < NRID; i++)
     models_views(i, NRID < 2 ? CW_VIEWS_ALL : G.state == GS_CHARACTER || RD[i].replay_t > 0 ? 1u << i : 0);
 }
@@ -1474,6 +1480,7 @@ static void frame_hook(cw_tree *t, double alpha, void *u) {
   (void)t;
   (void)u;
   bike_pose p;
+  views_riders(); /* one rider too: its play meshes in a race, its close ones on the pick screen, never both at once */
   if (G.state == GS_REPLAY) {
     contact_begin(); /* none in a replay */
     contact_end();

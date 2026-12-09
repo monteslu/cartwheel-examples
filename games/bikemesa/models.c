@@ -182,7 +182,7 @@ static t3_geometry *geo_spokes(float hub_r, float rim_r, int count) {
 }
 
 typedef struct mats {
-  t3_material *paint, *alloy, *rubber, *black, *saddle, *shirt, *shorts, *skin, *gear, *hair, *haircard, *guard, *sole;
+  t3_material *paint, *alloy, *rubber, *black, *saddle, *shirt, *shorts, *skin, *gear, *hair, *haircard, *eye, *guard, *sole;
 } mats;
 
 static t3_object *build_wheel(const mats *m, t3_geometry *spokes, float radius, int model) {
@@ -274,7 +274,7 @@ static void make_mats(mats *m) {
   m->saddle->roughness = 0.45f;
   m->saddle->clearcoat = 0.5f;
   m->saddle->clearcoat_roughness = 0.3f;
-  /* the rider's five materials; each mesh's vertex colours carry its shading, seams and the colours of its parts */
+  /* the rider's materials; each mesh's vertex colours carry its shading, seams and the colours of its parts */
   /* a plain cotton shirt in the player's colour: soft sheen, the weave in the normal map */
   m->shirt = t3_mesh_physical_material_new(0xffffff);
   m->shirt->color = jeans_rider() ? lin(.035f,.035f,.04f) :
@@ -311,17 +311,15 @@ static void make_mats(mats *m) {
   m->gear->sheen_roughness = 0.6f;
   m->gear->vertex_colors = true;
   tex_apply(m->gear, TEX_FABRIC, 2, 2, 0.6f, 1);
-  /* hair, brows and the beard: strands from the hair texture (each lock is laid out along it), matte, with a soft band
-   * of light across the strands (anisotropy along them); the cards at the locks' ends are cut to strands by its alpha */
+  /* hair, brows and the beard: black hair, matte, with a soft cool sheen. The solid shell takes the strand texture's
+   * shades; the cards over it (one clump of strands each) are cut to tapering strands by its alpha and drawn two-sided */
   for (int k = 0; k < 2; k++) {
     t3_material *h = t3_mesh_physical_material_new(0xffffff);
-    h->roughness = 0.76f;
-    h->sheen = 0.2f;
-    h->sheen_color = lin(0.34f, 0.3f, 0.3f);
-    h->sheen_roughness = 0.5f;
-    h->specular_intensity = 0.22f;
-    h->anisotropy = 0.3f;
-    h->anisotropy_rotation = 1.5707963f; /* the strands run along v */
+    h->roughness = 0.84f;
+    h->sheen = 0.62f;
+    h->sheen_color = lin(0.42f, 0.45f, 0.54f);
+    h->sheen_roughness = 0.45f;
+    h->specular_intensity = 0.16f;
     h->vertex_colors = true;
     t3_material_set_texture(h, T3_MAP, hair_texture(false));
     t3_material_set_texture(h, T3_NORMAL_MAP, hair_texture(true));
@@ -329,12 +327,18 @@ static void make_mats(mats *m) {
     if (k) h->alpha_test = 0.42f, h->side = T3_DOUBLE_SIDE;
     *(k ? &m->haircard : &m->hair) = h;
   }
+  /* the eyes up close: their colours are in the mesh (white, iris, pupil, a catch light); smooth and wet */
+  m->eye = t3_mesh_physical_material_new(0xffffff);
+  m->eye->roughness = 0.16f;
+  m->eye->sheen = 0.02f;
+  m->eye->sheen_color = lin(1, 1, 1);
+  m->eye->vertex_colors = true;
   m->sole = t3_mesh_standard_material_new(0xffffff);
   m->sole->color = lin(0.86f, 0.85f, 0.8f);
   m->sole->roughness = 0.7f;
 }
 static void free_mats(mats *m) {
-  t3_material *all[] = { m->paint, m->alloy, m->rubber, m->black, m->saddle, m->shirt, m->shorts, m->skin, m->gear, m->hair, m->haircard, m->guard, m->sole };
+  t3_material *all[] = { m->paint, m->alloy, m->rubber, m->black, m->saddle, m->shirt, m->shorts, m->skin, m->gear, m->hair, m->haircard, m->eye, m->guard, m->sole };
   for (int i = 0; i < (int)CW_ARRAY_LEN(all); i++) t3_release(all[i]);
 }
 
@@ -662,7 +666,7 @@ static t3_geometry *skin_geometry(const part *ps, int n, bool far) {
 }
 /* ── the riders' files (tools/riders/write.mjs): meshes in the rest pose, each vertex on up to four of these bones ── */
 enum { RB_TORSO, RB_HEAD, RB_UARM_L, RB_FARM_L, RB_UARM_R, RB_FARM_R, RB_THIGH_L, RB_SHIN_L, RB_THIGH_R, RB_SHIN_R, RB_FOOT_L, RB_FOOT_R, RB_CAP, RB_COUNT };
-enum { RM_SKIN, RM_SHIRT, RM_BOTTOMS, RM_GEAR, RM_HAIR, RM_HAIRCARD, RM_COUNT };
+enum { RM_SKIN, RM_SHIRT, RM_BOTTOMS, RM_GEAR, RM_HAIR, RM_HAIRCARD, RM_EYE, RM_COUNT };
 #define REST_LEG 0.44f /* the legs the files were made with (bike_leg_length of most bikes) */
 static uint8_t *rider_bytes; /* the rider being built: its file, its materials */
 static size_t rider_size;
@@ -872,7 +876,7 @@ static void skin_build(void) {
       const uint8_t *was = at;
       t3_geometry *g = rider_geometry(&at, end, bone_ix, leg, NULL, &mi, &lod);
       if (!g) break;
-      if (lod) { /* again, with its colours tinted */
+      if (lod == 1) { /* the far mesh: again, with its colours tinted */
         t3_release(g);
         at = was;
         far_rider = rider_geometry(&at, end, bone_ix, leg, tint, &mi, &lod);
@@ -1015,7 +1019,7 @@ void models_build_rider(cw_node parent, int idx) {
   snprintf(file, sizeof file, "riders/r%d.rider", jeans ? 2 : slim ? 1 : 0);
   rider_bytes = cw_asset_load(file, &rider_size);
   if (!rider_bytes) cw_error("bikemesa: no %s", file);
-  rider_mats[RM_SKIN] = m.skin, rider_mats[RM_SHIRT] = m.shirt, rider_mats[RM_BOTTOMS] = m.shorts, rider_mats[RM_GEAR] = m.gear, rider_mats[RM_HAIR] = m.hair, rider_mats[RM_HAIRCARD] = m.haircard;
+  rider_mats[RM_SKIN] = m.skin, rider_mats[RM_SHIRT] = m.shirt, rider_mats[RM_BOTTOMS] = m.shorts, rider_mats[RM_GEAR] = m.gear, rider_mats[RM_HAIR] = m.hair, rider_mats[RM_HAIRCARD] = m.haircard, rider_mats[RM_EYE] = m.eye;
 
   skin_build();
   free(rider_bytes);

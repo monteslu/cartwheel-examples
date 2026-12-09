@@ -197,12 +197,12 @@ export function rebase(m, o, s) {
  * with the normals and colours as attributes, collapsing edges until the surface would move more than `err` (the
  * mesh's own units). Returns the mesh with its unused vertices dropped.
  */
-export async function simplify(m, err) {
+export async function simplify(m, err, attrWeights = [0.05, 0.05, 0.05, 0.5, 0.5, 0.5]) {
   const { MeshoptSimplifier: M } = await import('./meshopt_simplifier.module.js');
   await M.ready;
   const n = m.pos.length / 3, attr = new Float32Array(n * 6);
   for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { attr[i * 6 + k] = m.nrm[i * 3 + k]; attr[i * 6 + 3 + k] = m.col[i * 3 + k]; }
-  const [idx] = M.simplifyWithAttributes(new Uint32Array(m.idx), new Float32Array(m.pos), 3, attr, 6, [0.05, 0.05, 0.05, 0.5, 0.5, 0.5], null, 0, err, ['ErrorAbsolute']);
+  const [idx] = M.simplifyWithAttributes(new Uint32Array(m.idx), new Float32Array(m.pos), 3, attr, 6, attrWeights, null, 0, err, ['ErrorAbsolute']);
   const remap = new Int32Array(n).fill(-1), out = { pos: [], nrm: [], col: [], idx: [] };
   for (const v of idx) {
     if (remap[v] < 0) {
