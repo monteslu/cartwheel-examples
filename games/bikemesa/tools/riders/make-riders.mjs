@@ -1,0 +1,459 @@
+#!/usr/bin/env node
+// BikeMesa's three riders, written as skinned meshes into assets/riders/<n>.rider for models.c to load.
+//
+//   node games/bikemesa/tools/riders/make-riders.mjs [0 1 2] [--sheet <dir>] [--check]
+//
+// --sheet draws contact sheets of each rider (standing, the head, details, riding) on the CPU. --check measures that
+// nothing floats: the fists closed round the bars' line, the soles at the pedals' height, the cap on the hair with no
+// hair through it, every lock of hair rooted on the scalp, and exits 1 when a rider fails. RIDERS_CONTROL=grip (the
+// fists 5 cm off the bar), sole (the shoes 3 cm up), cap (the cap 2 cm up) or hair (a lock off the head) must each fail.
+//
+// Each rider is the CC0 base figure (cc0/, Quaternius' Universal Base Characters, CC0 1.0) stood in the game's rest
+// pose with its hands closed round the bars (body.mjs), sized and given a face of its own, then dressed in pieces
+// sculpted as signed distance functions round that body (wear.mjs): shirt, shorts or jeans, socks, shoes, hair, and for
+// the first rider a cap and a chin beard. Everything is skinned to the bones models.c already drives (the torso, the
+// head, two bones an arm, two a leg, the feet, the cap), so riding, the lean and a crash move it as before. Colours are
+// vertex colours over each material's own colour (the shirt's is the player's, set in models.c).
+//
+// File: "BMR1", u32 mesh count, then per mesh: u32 material (MATS), u32 lod (0 near, 1 far), u32 vertices, u32 indices,
+// float32 positions (3), float32 normals (3), float32 uvs (2), u8 colours (4: sRGB r g b, material), u8 joints (4),
+// u8 weights (4, summing to 255), u32 indices. The far mesh is the whole rider in one (its colours' fourth byte names
+// each vertex's material, for models.c to tint).
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildBody, skin, ridePose, smoothNormals, BONES, BI, REST, joints, sub, add, mul, dot, norm, cross, len, clamp, smooth, lerp, HIP_Y, LEG, SHOULDER_Y, HEAD_Y, ANKLE_Y } from './body.mjs';
+import { meshField } from './field.mjs';
+import { mesh as surfaceNets, simplify } from './sdf.mjs';
+import { shirtOf, bottomsOf, socksOf, shoeOf, hairOf, beardOf, browsOf, capOf, skullOf, hairline, lin } from './wear.mjs';
+import { sheet } from './raster.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const OUT = process.env.RIDERS_OUT || join(HERE, '..', '..', 'assets', 'riders');
+import { writeRider, MATS } from './write.mjs';
+const SKIN = [0.62, 0.416, 0.27]; // models.c's skin (sRGB), the same for all three
+// the hair: black-brown; this is the mesh's colour under the strand texture's shades (hair-tex.mjs), which darken it
+const HAIR = [0.125, 0.088, 0.068];
+
+// ── the riders: what tells them apart is models.c's old header, kept item by item ──
+export const RIDERS = [
+  { // a grown man: black T-shirt, khaki cargo shorts, white crew socks, black canvas shoes, a black cap worn backwards over
+    // short black hair, a short dark-brown chin beard
+    name: 'r0', fit: 'regular', girth: { arm: 0.86, leg: 0.93, torso: 0.97, hand: 0.9, neck: 0.88 },
+    top: 'tee', bottom: 'shorts', bottomCol: [0.66, 0.58, 0.4], socks: true, shoeCol: [0.05, 0.05, 0.055], shoeWorn: [0.13, 0.13, 0.135],
+    hairCol: HAIR, hair: { cover: 'crop', len: [0.016, 0.012, 0.012], lift: 0.002, wide: 0.008, thin: 0.003, locks: 420, gravity: 0.05, sweep: 0.5, under: 0.005, cards: 0 },
+    hairline: { front: 0.05, temple: 0.044, ear: 0.014, nape: 0.082, burn: 0.034 },
+    cap: true, beardCol: [0.15, 0.1, 0.075], face: 'man', shirtTint: [0.07, 0.07, 0.075] },
+  { // the slim one: the player's T-shirt (red in the first seat), darker khaki cargo shorts, white socks, brown shoes,
+    // black medium-length hair
+    name: 'r1', fit: 'slim', girth: { arm: 0.74, leg: 0.8, torso: 0.83, hand: 0.84, neck: 0.74 }, neckR: 0.053,
+    top: 'tee', bottom: 'shorts', bottomCol: [0.52, 0.45, 0.31], socks: true, shoeCol: [0.32, 0.17, 0.085], shoeWorn: [0.44, 0.26, 0.14], shoeScale: [0.93, 0.9],
+    hairCol: HAIR, hair: { cover: 'ears', len: [0.07, 0.075, 0.085], lift: 0.009, wide: 0.017, thin: 0.005, locks: 190, gravity: 0.75, sweep: 0.12, fringeSweep: 0.8, tipLift: 0.004, cards: 0.022 },
+    hairline: { front: 0.056, temple: 0.05, ear: 0.014, nape: 0.088, burn: 0.03 },
+    face: 'boy', shirtTint: [0.85, 0.11, 0.095] },
+  { // the one in jeans: a near-black long-sleeved shirt, blue jeans, black shoes, fuller and longer black hair
+    name: 'r2', fit: 'regular', girth: { arm: 0.8, leg: 0.88, torso: 0.93, hand: 0.88, neck: 0.8 }, neckR: 0.056,
+    top: 'long', bottom: 'jeans', bottomCol: [0.035, 0.105, 0.37], socks: false, shoeCol: [0.05, 0.05, 0.055], shoeWorn: [0.13, 0.13, 0.135],
+    hairCol: HAIR, hair: { cover: 'ears', len: [0.09, 0.105, 0.118], lift: 0.015, wide: 0.02, thin: 0.006, locks: 210, gravity: 0.7, sweep: 0.12, fringeSweep: 0.9, tipLift: 0.006, cards: 0.028 },
+    hairline: { front: 0.056, temple: 0.05, ear: 0.014, nape: 0.092, burn: 0.03 },
+    face: 'teen', shirtTint: [0.035, 0.035, 0.04] },
+];
+
+// ── the faces: the base's head, eased from its hero's scowl into three people of one family ──
+const G3 = (p, c, w) => Math.exp(-(((p[0] - c[0]) / w[0]) ** 2) - ((p[1] - c[1]) / w[1]) ** 2 - ((p[2] - c[2]) / w[2]) ** 2);
+function faceFn(kind, K) {
+  // landmarks on the base's head in the rest pose
+  const eyeY = HEAD_Y - 0.015, mouth = [0.105, HEAD_Y - 0.082, 0], chin = [0.095, HEAD_Y - 0.125, 0], nose = [0.123, HEAD_Y - 0.055, 0];
+  const young = kind === 'boy' ? 1 : kind === 'teen' ? 0.55 : 0;
+  return (p0) => {
+    let p = p0.slice();
+    // a relaxed mouth with its corners a little up, for all three
+    // a friendly face, for all three: a slight smile (the mouth's corners up and back, the cheeks lifted over them), the
+    // eyes a little more open with the lower lids raised by the smile
+    for (const s of [1, -1]) {
+      const g = G3(p, [mouth[0] - 0.008, mouth[1], s * 0.028], [0.02, 0.012, 0.013]); p[1] += 0.0058 * g; p[0] -= 0.0022 * g; p[2] += s * 0.0022 * g;
+      const ch = G3(p, [0.092, eyeY - 0.042, s * 0.046], [0.024, 0.02, 0.024]); p[1] += 0.0032 * ch; p[0] += 0.0026 * ch;
+      const ul = G3(p, [0.097, eyeY + 0.0085, s * 0.034], [0.012, 0.0045, 0.016]); p[1] += 0.0016 * ul;
+      const ll = G3(p, [0.095, eyeY - 0.009, s * 0.034], [0.012, 0.005, 0.016]); p[1] += 0.0009 * ll;
+    }
+    { const g = G3(p, [mouth[0], mouth[1] - 0.004, 0], [0.02, 0.008, 0.012]); p[1] -= 0.0012 * g; } // the lower lip's middle stays: the line curves
+    if (young) {
+      // a younger face: a lighter jaw and chin, a shorter lower face, a smaller nose, fuller cheeks, no heavy brow
+      const low = smooth(eyeY - 0.02, eyeY - 0.1, p[1]) * smooth(-0.04, 0.03, p[0]);
+      p[2] *= 1 - 0.1 * young * low;
+      p[1] += 0.012 * young * smooth(eyeY - 0.045, eyeY - 0.13, p[1]) * smooth(-0.02, 0.05, p[0]);
+      const gn = G3(p, nose, [0.022, 0.03, 0.024]);
+      p[0] -= 0.006 * young * gn; p[2] *= 1 - 0.12 * young * gn;
+      for (const s of [1, -1]) { const g = G3(p, [0.085, eyeY - 0.05, s * 0.045], [0.03, 0.03, 0.03]); p[0] += 0.004 * young * g; p[2] += s * 0.002 * young * g; }
+      const gb = G3(p, [0.105, eyeY + 0.022, 0], [0.02, 0.014, 0.06]);
+      p[0] -= 0.004 * young * gb;
+      const gc = G3(p, chin, [0.03, 0.025, 0.035]);
+      p[0] -= 0.005 * young * gc;
+      // slimmer through the neck's sides and the jaw's corners
+      for (const s of [1, -1]) { const g = G3(p, [0.02, eyeY - 0.1, s * 0.07], [0.05, 0.04, 0.03]); p[2] -= s * 0.006 * young * g; }
+    }
+    return p;
+  };
+}
+/** the brows and lashes (the base's 'Face' mesh): the scowl taken out, lighter for the young */
+function browFn(kind) {
+  const young = kind === 'boy' ? 1 : kind === 'teen' ? 0.6 : 0, eyeY = HEAD_Y - 0.015;
+  return (p0) => {
+    const p = p0.slice(), isBrow = p[1] > eyeY + 0.012;
+    if (!isBrow) return p;
+    const az = Math.abs(p[2]), t = clamp((az - 0.01) / 0.05); // 0 at the nose, 1 at the temple
+    p[1] += 0.0075 * (1 - t) + 0.0045 * Math.sin(t * Math.PI) + 0.0005 * t; // soft and a little raised: the inner ends up, an arch, no scowl
+    const mid = eyeY + 0.0235 + 0.003 * Math.sin(t * Math.PI);
+    p[1] = mid + 0.0035 + (p[1] - mid) * (0.42 - 0.1 * young) * (1 - 0.45 * t * t);  // lighter, tapering to the temple
+    return p;
+  };
+}
+
+// ── eyes: a ball each, the iris and pupil as rings of their own ──
+function fitSphere(pts) {
+  // least squares: |p|^2 = 2 c.p + (r^2 - |c|^2)
+  const A = Array.from({ length: 4 }, () => new Float64Array(5));
+  for (const p of pts) { const row = [2 * p[0], 2 * p[1], 2 * p[2], 1], b = dot(p, p); for (let i = 0; i < 4; i++) { for (let j = 0; j < 4; j++) A[i][j] += row[i] * row[j]; A[i][4] += row[i] * b; } }
+  for (let i = 0; i < 4; i++) { let m = i; for (let r = i + 1; r < 4; r++) if (Math.abs(A[r][i]) > Math.abs(A[m][i])) m = r; [A[i], A[m]] = [A[m], A[i]]; for (let r = 0; r < 4; r++) if (r !== i) { const k = A[r][i] / A[i][i]; for (let c = i; c < 5; c++) A[r][c] -= k * A[i][c]; } }
+  const c = [A[0][4] / A[0][0], A[1][4] / A[1][1], A[2][4] / A[2][2]];
+  return { c, r: Math.sqrt(A[3][4] / A[3][3] + dot(c, c)) };
+}
+function eyeOf(c, r, sz, S) {
+  const iris = lin([0.34, 0.19, 0.09]), irisOut = lin([0.13, 0.07, 0.035]), white = lin([0.92, 0.9, 0.87]), pupil = [0.004, 0.003, 0.003];
+  const rings = [[0, pupil], [0.165, pupil], [0.175, iris], [0.3, mulc(iris, 1.25)], [0.4, irisOut], [0.43, mulc(irisOut, 0.5)], [0.445, white], [0.8, white], [1.25, mulc(white, 0.72)]];
+  const gaze = norm([1, -0.02, -0.035 * sz]), e1 = norm(cross(gaze, [0, 1, 0])), e2 = cross(e1, gaze), N = 20;
+  const pos = [], nrm = [], col = [], idx = [];
+  rings.forEach(([a, cc], k) => { for (let i = 0; i < N; i++) { const t = (i / N) * 2 * Math.PI, d = norm(add(mul(gaze, Math.cos(a)), add(mul(e1, Math.sin(a) * Math.cos(t)), mul(e2, Math.sin(a) * Math.sin(t))))); pos.push(...add(c, mul(d, r))); nrm.push(...d); col.push(...cc); } void k; });
+  for (let k = 0; k + 1 < rings.length; k++) for (let i = 0; i < N; i++) { const a = k * N + i, b = k * N + (i + 1) % N, c2 = a + N, d = b + N; idx.push(a, c2, b, b, c2, d); }
+  // a catch light, up and to the same side in both eyes
+  const h0 = pos.length / 3, hd = norm(add(gaze, add(mul(e2, 0.2), [0, 0, 0.16]))), hc = add(c, mul(hd, r * 1.004));
+  const u = norm(cross(hd, [0, 1, 0])), v = cross(u, hd);
+  pos.push(...hc); nrm.push(...hd); col.push(1, 1, 1);
+  for (let i = 0; i < 8; i++) { const t = (i / 8) * 2 * Math.PI; pos.push(...add(hc, add(mul(u, 0.0021 * Math.cos(t)), mul(v, 0.0021 * Math.sin(t))))); nrm.push(...hd); col.push(1, 1, 1); }
+  for (let i = 0; i < 8; i++) idx.push(h0, h0 + 1 + i, h0 + 1 + (i + 1) % 8);
+  // wind outward
+  for (let t = 0; t < idx.length; t += 3) { const P = (i) => [pos[idx[i] * 3], pos[idx[i] * 3 + 1], pos[idx[i] * 3 + 2]]; if (dot(cross(sub(P(t + 1), P(t)), sub(P(t + 2), P(t))), sub(P(t), c)) < 0) { const x = idx[t + 1]; idx[t + 1] = idx[t + 2]; idx[t + 2] = x; } }
+  void S;
+  return { pos, nrm, col, idx };
+}
+const mulc = (c, k) => c.map((x) => Math.min(1, x * k));
+
+// ── weights for a dressed piece: from the body's own vertices nearest it ──
+function bodyWeigher(body, classOf) {
+  const G = 0.04, cells = new Map(), key = (x, y, z) => (x + 512) + 1024 * ((y + 512) + 1024 * (z + 512));
+  const dom = body.w.map((w) => w.reduce((m, x) => (x[1] > m[1] ? x : m), [0, 0])[0]);
+  for (let i = 0; i < body.w.length; i++) {
+    if (body.part[i] !== 2) continue;
+    const k = key(Math.floor(body.pos[i * 3] / G), Math.floor(body.pos[i * 3 + 1] / G), Math.floor(body.pos[i * 3 + 2] / G));
+    if (!cells.has(k)) cells.set(k, []); cells.get(k).push(i);
+  }
+  void classOf;
+  /** allow(bone index, p) -> may this body vertex's weights reach p */
+  return (p, allow) => {
+    const cx = Math.floor(p[0] / G), cy = Math.floor(p[1] / G), cz = Math.floor(p[2] / G);
+    let best = [];
+    for (let R = 1; R <= 4 && best.length < 5; R++) {
+      best = [];
+      for (let x = cx - R; x <= cx + R; x++) for (let y = cy - R; y <= cy + R; y++) for (let z = cz - R; z <= cz + R; z++) {
+        const l = cells.get(key(x, y, z)); if (!l) continue;
+        for (const i of l) { if (!allow(dom[i], i)) continue; const d = Math.hypot(body.pos[i * 3] - p[0], body.pos[i * 3 + 1] - p[1], body.pos[i * 3 + 2] - p[2]); if (d < R * G) best.push([d, i]); }
+      }
+    }
+    best.sort((a, b) => a[0] - b[0]);
+    best = best.slice(0, 6);
+    if (!best.length) return null;
+    const acc = new Map(), d0 = best[0][0];
+    for (const [d, i] of best) { const k = Math.exp(-(((d - d0) / 0.012) ** 2)); for (const [b, w] of body.w[i]) acc.set(b, (acc.get(b) || 0) + w * k); }
+    return [...acc];
+  };
+}
+const top4 = (w) => { const t = w.filter((x) => x[1] > 0.004).sort((a, b) => b[1] - a[1]).slice(0, 4), s = t.reduce((q, x) => q + x[1], 0) || 1; return t.map(([b, x]) => [b, x / s]); };
+
+/** the hair's texture coordinates: each triangle takes the lock under its middle and is laid out along that lock, its
+ *  vertices split where neighbouring triangles belong to different locks */
+function lockUV(m, w, P) {
+  const out = { pos: [], nrm: [], col: [], uv: [], w: [], idx: [] }, map = new Map();
+  for (let t = 0; t < m.idx.length; t += 3) {
+    const I = [m.idx[t], m.idx[t + 1], m.idx[t + 2]], Q = I.map((i) => [m.pos[i * 3], m.pos[i * 3 + 1], m.pos[i * 3 + 2]]);
+    const li = P.lockAt([(Q[0][0] + Q[1][0] + Q[2][0]) / 3, (Q[0][1] + Q[1][1] + Q[2][1]) / 3, (Q[0][2] + Q[1][2] + Q[2][2]) / 3]);
+    const uv = Q.map((q) => P.uvOf(q, li));
+    // the combed layer's coordinates go round the crown: a triangle over the seam takes the far side's turn
+    const wrap = li < 0 && Math.max(uv[0][0], uv[1][0], uv[2][0]) - Math.min(uv[0][0], uv[1][0], uv[2][0]) > 7;
+    for (let k = 0; k < 3; k++) {
+      const up = wrap && uv[k][0] < 0, key = I[k] + ':' + li + (up ? '+' : '');
+      if (!map.has(key)) {
+        map.set(key, out.pos.length / 3);
+        out.pos.push(...Q[k]); out.nrm.push(m.nrm[I[k] * 3], m.nrm[I[k] * 3 + 1], m.nrm[I[k] * 3 + 2]); out.col.push(m.col[I[k] * 3], m.col[I[k] * 3 + 1], m.col[I[k] * 3 + 2]);
+        out.uv.push(uv[k][0] + (up ? 14 : 0), uv[k][1]); out.w.push(w[I[k]]);
+      }
+      out.idx.push(map.get(key));
+    }
+  }
+  return out;
+}
+
+/** texture coordinates for a mesh with none: each triangle laid flat along the axis its face looks down, `tile` metres a
+ *  repeat; vertices are split where the triangles round them disagree. Returns the mesh with its vertices re-made. */
+function boxUV(m, tile = 0.25) {
+  const out = { pos: [], nrm: [], col: [], uv: [], w: [], idx: [] }, map = new Map();
+  for (let t = 0; t < m.idx.length; t += 3) {
+    const I = [m.idx[t], m.idx[t + 1], m.idx[t + 2]], P = I.map((i) => [m.pos[i * 3], m.pos[i * 3 + 1], m.pos[i * 3 + 2]]);
+    const fn = cross(sub(P[1], P[0]), sub(P[2], P[0])), ax = Math.abs(fn[1]) > Math.abs(fn[0]) && Math.abs(fn[1]) > Math.abs(fn[2]) ? 1 : Math.abs(fn[0]) > Math.abs(fn[2]) ? 0 : 2;
+    for (let k = 0; k < 3; k++) {
+      const key = I[k] * 3 + ax;
+      if (!map.has(key)) {
+        map.set(key, out.pos.length / 3);
+        const p = P[k];
+        out.pos.push(...p); out.nrm.push(m.nrm[I[k] * 3], m.nrm[I[k] * 3 + 1], m.nrm[I[k] * 3 + 2]); out.col.push(m.col[I[k] * 3], m.col[I[k] * 3 + 1], m.col[I[k] * 3 + 2]);
+        out.uv.push((ax === 0 ? p[2] : p[0]) / tile, (ax === 1 ? p[2] : p[1]) / tile); out.w.push(m.w[I[k]]);
+      }
+      out.idx.push(map.get(key));
+    }
+  }
+  return out;
+}
+
+async function build(ri, sheetDir) {
+  const S = RIDERS[ri], t0 = Date.now();
+  const body = buildBody({ girth: S.girth });
+  // the face and the brows, on the head's own vertices
+  const K0 = skullOf(body.marks), ff = faceFn(S.face, K0), bf = browFn(S.face);
+  for (let i = 0; i < body.w.length; i++) {
+    const wh = (body.w[i].find((x) => x[0] === BI.head) || [0, 0])[1];
+    if (wh <= 0) continue;
+    const p = [body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]];
+    let q = ff(p);
+    if (body.part[i] === 0) q = bf(q);
+    for (let k = 0; k < 3; k++) body.pos[i * 3 + k] = p[k] + (q[k] - p[k]) * wh;
+  }
+  // the fingers lie on the grip, not in it: any of a hand's skin inside the grip's round is moved out to its surface
+  for (const sz of [1, -1]) {
+    const G = joints(sz).G, farm = BI[sz > 0 ? 'farmL' : 'farmR'], R = 0.0185;
+    for (let i = 0; i < body.w.length; i++) {
+      if (!body.w[i].some((x) => x[0] === farm && x[1] > 0.5) || Math.abs(body.pos[i * 3 + 2] - G[2]) > 0.06) continue;
+      const dx = body.pos[i * 3] - G[0], dy = body.pos[i * 3 + 1] - G[1], r = Math.hypot(dx, dy);
+      if (r < R && r > 1e-6) { body.pos[i * 3] = G[0] + (dx / r) * R; body.pos[i * 3 + 1] = G[1] + (dy / r) * R; }
+    }
+  }
+  // the base's wide back sits where the hanging arms are: taken in under them (the shirt covers it)
+  for (let i = 0; i < body.w.length; i++) {
+    const wt = (body.w[i].find((x) => x[0] === BI.torso) || [0, 0])[1], y = body.pos[i * 3 + 1], z = body.pos[i * 3 + 2];
+    const lim = lerp(0.128, 0.165, smooth(SHOULDER_Y - 0.1, SHOULDER_Y + 0.0, y)) * (S.fit === 'slim' ? 0.86 : 1), k = smooth(HIP_Y + 0.1, HIP_Y + 0.2, y) * wt;
+    if (Math.abs(z) > lim) body.pos[i * 3 + 2] = z - Math.sign(z) * (Math.abs(z) - lim) * 0.75 * k;
+  }
+  body.nrm = smoothNormals(body.pos, body.idx, body.src);
+  // landmarks
+  let chin = [-9, 0, 0];
+  for (let i = 0; i < body.w.length; i++) { const p = [body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]]; if (body.part[i] === 2 && Math.abs(p[2]) < 0.01 && p[1] > HEAD_Y - 0.135 && p[1] < HEAD_Y - 0.1 && p[0] > chin[0]) chin = p; }
+  body.marks.chin = chin;
+  // the body's field, whole and by part
+  const triClass = (t) => {
+    const acc = new Float64Array(BONES.length);
+    for (let k = 0; k < 3; k++) for (const [b, w] of body.w[body.idx[t * 3 + k]]) acc[b] += w;
+    let m = 0; for (let b = 1; b < acc.length; b++) if (acc[b] > acc[m]) m = b;
+    return m === BI.torso ? 0 : m === BI.head ? 1 : m === BI.uarmL || m === BI.farmL ? 2 : m === BI.uarmR || m === BI.farmR ? 3 : m === BI.thighL || m === BI.shinL || m === BI.footL ? 4 : 5;
+  };
+  const isSkin = (t) => body.part[body.idx[t * 3]] === 2;
+  const fld = meshField(body.pos, body.idx, 0.006, 0.05, isSkin, triClass, 6);
+  const trunkAndHead = (p) => Math.min(fld.parts[0](p), fld.parts[1](p));
+  const core = (p) => Math.min(fld.parts[0](p), fld.parts[4](p), fld.parts[5](p));
+  const F = { full: fld.f, trunk: fld.parts[0], core, head: trunkAndHead, arm: { 1: fld.parts[2], [-1]: fld.parts[3] }, leg: { 1: fld.parts[4], [-1]: fld.parts[5] } };
+  const K = skullOf(body.marks);
+  // the pieces
+  const bottoms = bottomsOf(S, F);
+  const pieces = [shirtOf(S, F, bottoms), bottoms];
+  if (S.socks) pieces.push(socksOf(S, F));
+  pieces.push(shoeOf(S, 1), shoeOf(S, -1));
+  const cap = S.cap ? capOf(S, F, K) : null;
+  if (cap) S.hair.capIn = (p) => (p[1] > cap.rimY(p) - 0.004 ? cap.inner(p) : -1);
+  const hair = hairOf(S, F, K);
+  pieces.push(hair);
+  if (S.beardCol) pieces.push(beardOf(S, F, body.marks));
+  pieces.push(browsOf(S, F, HEAD_Y - 0.015));
+  if (cap) pieces.push(cap);
+  const only = process.env.RIDERS_ONLY ? process.env.RIDERS_ONLY.split(',') : null;
+  const weigher = bodyWeigher(body);
+  const side = (b) => (/L$/.test(BONES[b]) ? 1 : /R$/.test(BONES[b]) ? -1 : 0);
+  const made = []; // {name, mat, pos, nrm, col, w, idx}
+  for (const P of pieces) {
+    if (only && !only.includes(P.name)) continue;
+    const t1 = Date.now();
+    const raw = surfaceNets(P.f, P.lo, P.hi, P.h, P.col);
+    const m = await simplify(raw, P.err);
+    let w;
+    if (P.weigh === 'body') {
+      w = [];
+      for (let i = 0; i < m.pos.length; i += 3) {
+        const p = [m.pos[i], m.pos[i + 1], m.pos[i + 2]], sz = p[2] >= 0 ? 1 : -1;
+        let allow;
+        if (P.name === 'shirt') {
+          const arm = F.arm[sz](p) < F.trunk(p) + 0.004;
+          const lap = p[1] < HIP_Y + 0.04; // the hem lies on the thighs and goes with them a little
+          allow = (b) => b === BI.torso || b === BI.head || (lap && side(b) === sz && BONES[b].startsWith('thigh')) || (arm && side(b) === sz && (BONES[b].startsWith('uarm') || (S.top === 'long' && BONES[b].startsWith('farm'))));
+        } else if (P.name === 'bottoms') allow = (b) => b === BI.torso || (side(b) === sz && /^(thigh|shin)/.test(BONES[b]));
+        else allow = (b) => side(b) === sz && /^(shin|foot)/.test(BONES[b]);
+        let x = weigher(p, allow) || [[BI.torso, 1]];
+        // weights of bones the piece does not ride on (a forearm's in a T-shirt sleeve, a foot's in a sock) go to their parents
+        x = x.map(([b, v]) => [P.name === 'shirt' && S.top !== 'long' && BONES[b].startsWith('farm') ? BI['uarm' + BONES[b].slice(-1)] : P.name === 'bottoms' && BONES[b].startsWith('foot') ? BI['shin' + BONES[b].slice(-1)] : b === BI.head && P.name === 'shirt' ? BI.torso : b, v]);
+        if (P.name === 'shirt') x = x.map(([b, v]) => [b, BONES[b].startsWith('thigh') ? v * 0.55 : v]);
+        const acc = new Map(); for (const [b, v] of x) acc.set(b, (acc.get(b) || 0) + v);
+        w.push(top4([...acc]));
+      }
+    } else w = Array.from({ length: m.pos.length / 3 }, () => [[BI[P.weigh], 1]]);
+    if (P.name === 'hair' || P.name === 'beard') rooted(m, F.head);
+    let piece = { name: P.name, mat: P.mat, ...m, w, f: P.f };
+    if (P.name === 'hair') {
+      piece = { ...piece, ...lockUV(m, w, P), whole: { ...m, w } };
+      const c = P.cards;
+      if (c.idx.length) made.push({ name: 'haircards', mat: 'haircard', ...c, w: Array.from({ length: c.pos.length / 3 }, () => [[BI.head, 1]]) });
+    }
+    if (P.name === 'browhair') piece.uv = Array.from({ length: (m.pos.length / 3) * 2 }, (_, i) => (i % 2 ? 0.12 + 0.3 * clamp((m.pos[(i >> 1) * 3 + 1] + 0.6 * m.pos[(i >> 1) * 3] - (HEAD_Y + 0.05)) / 0.06) : m.pos[(i >> 1) * 3 + 2] / 0.03));
+    if (P.name === 'beard') piece.uv = Array.from({ length: (m.pos.length / 3) * 2 }, (_, i) => (i % 2 ? 0.1 + 0.45 * clamp((body.marks.chin[1] + 0.03 - m.pos[(i >> 1) * 3 + 1] + 0.7 * (body.marks.chin[0] - m.pos[(i >> 1) * 3])) / 0.09) : m.pos[(i >> 1) * 3 + 2] / 0.035));
+    made.push(piece);
+    console.log(`  ${S.name} ${P.name}: ${raw.idx.length / 3} -> ${m.idx.length / 3} triangles (${((Date.now() - t1) / 1000).toFixed(1)} s)`);
+  }
+  // the skin that shows: the body less every triangle wholly inside a piece
+  const solid = made.filter((x) => x.name !== 'cap' && x.f);
+  const inside = new Uint8Array(body.w.length);
+  for (let i = 0; i < body.w.length; i++) { const p = [body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]]; if (p[1] < ANKLE_Y + 0.016) inside[i] = 1; else for (const x of solid) if (x.name !== 'hair' && x.name !== 'beard' && x.name !== 'browhair' && x.f(p) < -0.0025) { inside[i] = 1; break; } }
+  const skinM = { pos: [], nrm: [], col: [], w: [], idx: [] }, hairM = { pos: [], nrm: [], col: [], w: [], idx: [] };
+  const remap = new Int32Array(body.w.length).fill(-1);
+  const line = hairline(K, S), base = lin(SKIN);
+  const lip = [0.106, HEAD_Y - 0.0815, 0];
+  const skinCol = (p, n, wh) => {
+    let c = [1, 1, 1];
+    if (wh > 0.5) {
+      // lips, a little colour in the cheeks, the shade of the eye sockets and under the nose, the shadow of the hair's roots
+      const lz = Math.abs(p[2]), lm = smooth(0.031, 0.02, lz) * smooth(0.014 - 0.006 * (lz / 0.03), 0.006 - 0.004 * (lz / 0.03), Math.abs(p[1] - lip[1] + 0.001)) * smooth(0.07, 0.09, p[0]);
+      c = c.map((x, k) => lerp(x, [0.82, 0.56, 0.52][k], 0.75 * lm));
+      for (const s of [1, -1]) { const g = G3(p, [0.09, HEAD_Y - 0.05, s * 0.05], [0.03, 0.022, 0.026]); c = c.map((x, k) => lerp(x, [1.08, 0.84, 0.8][k], 0.4 * g)); }
+      for (const s of [1, -1]) { const g = G3(p, [0.092, HEAD_Y - 0.012, s * 0.033], [0.014, 0.012, 0.02]); c = c.map((x) => x * (1 - 0.1 * g)); }
+      const gn = G3(p, [0.11, HEAD_Y - 0.068, 0], [0.012, 0.006, 0.014]); c = c.map((x) => x * (1 - 0.25 * gn));
+      const hl = p[1] - line(p); if (hl > -0.012) c = c.map((x) => x * lerp(1, 0.4, smooth(-0.012, 0.01, hl)));
+      if (S.face === 'man') { const jaw = smooth(HEAD_Y - 0.075, HEAD_Y - 0.1, p[1]) * smooth(0.0, 0.05, p[0]) + 0.6 * G3(p, [0.11, HEAD_Y - 0.075, 0], [0.02, 0.008, 0.03]); c = c.map((x, k) => x * (1 - [0.2, 0.17, 0.12][k] * clamp(jaw))); }
+    }
+    const ao = clamp(F.full([p[0] + n[0] * 0.012, p[1] + n[1] * 0.012, p[2] + n[2] * 0.012]) / 0.012);
+    return c.map((x) => x * lerp(0.62, 1, ao));
+  };
+  const eyePts = { 1: [], [-1]: [] };
+  for (let i = 0; i < body.w.length; i++) if (body.part[i] === 1) eyePts[body.pos[i * 3 + 2] > 0 ? 1 : -1].push([body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]]);
+  const browC = lin(S.hairCol).map((x) => x * 0.9);
+  for (let t = 0; t < body.idx.length; t += 3) {
+    const I = [body.idx[t], body.idx[t + 1], body.idx[t + 2]], part = body.part[I[0]];
+    if (part === 1) continue;                                 // the base's eyes: replaced below
+    if (part === 0 && I.some((i) => body.pos[i * 3 + 1] > HEAD_Y - 0.007)) continue; // and its brows (browsOf)
+    if (part === 2 && inside[I[0]] && inside[I[1]] && inside[I[2]]) continue;
+    const dst = part === 0 ? hairM : skinM;
+    for (const i of I) {
+      if (remap[i] < 0) {
+        remap[i] = dst.pos.length / 3;
+        const p = [body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]], n = [body.nrm[i * 3], body.nrm[i * 3 + 1], body.nrm[i * 3 + 2]];
+        const wh = (body.w[i].find((x) => x[0] === BI.head) || [0, 0])[1];
+        dst.pos.push(...p); dst.nrm.push(...n); dst.w.push(top4(body.w[i]));
+        dst.col.push(...(part === 0 ? browC : skinCol(p, n, wh)));
+      }
+      dst.idx.push(remap[i]);
+    }
+  }
+  for (const sz of [1, -1]) {
+    const sp = fitSphere(eyePts[sz]), e = eyeOf(sp.c, sp.r, sz, S), v0 = skinM.pos.length / 3;
+    // the eye's colours are absolute: divided by the skin's so the material's colour gives them back
+    skinM.pos.push(...e.pos); skinM.nrm.push(...e.nrm); for (let i = 0; i < e.col.length; i += 3) skinM.col.push(e.col[i] / base[0], e.col[i + 1] / base[1], e.col[i + 2] / base[2]);
+    for (let i = 0; i < e.pos.length / 3; i++) skinM.w.push([[BI.head, 1]]);
+    skinM.idx.push(...e.idx.map((i) => i + v0));
+    body.marks.eye[sz] = sp;
+  }
+  made.push({ name: 'skin', mat: 'skin', ...skinM }, { name: 'brows', mat: 'hair', ...hairM, uv: Array.from({ length: (hairM.pos.length / 3) * 2 }, (_, i) => (i % 2 ? 0.2 : hairM.pos[(i >> 1) * 3 + 1] / 0.02)) });
+  const tris = made.reduce((s, m) => s + m.idx.length / 3, 0);
+  console.log(`${S.name}: ${tris} triangles (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+  return { S, made, body, K, F, cap };
+}
+
+/** drops the connected pieces of a mesh that do not touch the surface f (a crumb of hair the mesher left in the air) */
+function rooted(m, f) {
+  const n = m.pos.length / 3, parent = Int32Array.from({ length: n }, (_, i) => i);
+  const find = (i) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+  for (let t = 0; t < m.idx.length; t += 3) { const a = find(m.idx[t]); parent[find(m.idx[t + 1])] = a; parent[find(m.idx[t + 2])] = a; }
+  const near = new Map();
+  for (let i = 0; i < n; i++) { const r = find(i), d = f([m.pos[i * 3], m.pos[i * 3 + 1], m.pos[i * 3 + 2]]); if (!near.has(r) || d < near.get(r)) near.set(r, d); }
+  m.idx = m.idx.filter((v, k) => near.get(find(m.idx[k - (k % 3)])) < 0.002);
+}
+
+// ── checks: nothing floats ──
+function check(R) {
+  const fails = [], S = R.S, C = process.env.RIDERS_CONTROL;
+  const say = (ok, what) => { console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${S.name} ${what}`); if (!ok) fails.push(what); };
+  const skinM = R.made.find((m) => m.name === 'skin');
+  for (const sz of [1, -1]) {
+    // the grip through the fist (models.c: 18 mm round): skin within a finger's thickness of it on every side, none inside it
+    const G = joints(sz).G.slice(); if (C === 'grip') G[1] -= 0.05;
+    let inside = 0; const seen = [0, 0, 0, 0];
+    for (let i = 0; i < skinM.pos.length; i += 3) {
+      const d = [skinM.pos[i] - G[0], skinM.pos[i + 1] - G[1]], z = skinM.pos[i + 2] - G[2];
+      if (Math.abs(z) > 0.035) continue;
+      const r = Math.hypot(d[0], d[1]);
+      if (r < 0.0175) inside++;
+      if (r < 0.04) seen[(d[0] > 0 ? 1 : 0) + (d[1] > 0 ? 2 : 0)]++;
+    }
+    say(inside === 0 && seen.every((n) => n > 0), `${sz > 0 ? 'left' : 'right'} fist round the bar (skin round it by quarter ${seen.join(' ')}, inside it ${inside})`);
+    // the sole: 0.094 under the ankle hinge, where the pedal's top is (bike.c lifts the ankle 0.105 over the spindle)
+    const shoe = R.made.find((m) => m.name === (sz > 0 ? 'shoeL' : 'shoeR'));
+    let lo = 9; for (let i = 1; i < shoe.pos.length; i += 3) lo = Math.min(lo, shoe.pos[i]);
+    if (C === 'sole') lo += 0.03;
+    say(Math.abs(lo - (ANKLE_Y - 0.094)) < 0.003, `${sz > 0 ? 'left' : 'right'} sole ${((lo - ANKLE_Y) * 1000).toFixed(1)} mm from the ankle (the pedal is at -94)`);
+  }
+  // hair: every connected piece of it reaches the scalp
+  const hair = R.made.find((m) => m.name === 'hair').whole, n = hair.pos.length / 3, parent = Int32Array.from({ length: n }, (_, i) => i);
+  const find = (i) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+  for (let t = 0; t < hair.idx.length; t += 3) { const a = find(hair.idx[t]); parent[find(hair.idx[t + 1])] = a; parent[find(hair.idx[t + 2])] = a; }
+  const near = new Map(), used = new Uint8Array(n);
+  for (const v of hair.idx) used[v] = 1;
+  for (let i = 0; i < n; i++) { if (!used[i]) continue; const p = [hair.pos[i * 3], hair.pos[i * 3 + 1], hair.pos[i * 3 + 2]], r = find(i), d = R.F.head(p); if (!near.has(r) || d < near.get(r)) near.set(r, d); }
+  if (C === 'hair') near.set(-1, R.F.head([R.K.C[0], R.K.top + 0.06, 0])); // the control: a crumb 6 cm over the crown
+  const worst = Math.max(...near.values());
+  say(worst < 0.004, `hair: ${near.size} piece(s), the furthest ${(worst * 1000).toFixed(1)} mm from the scalp at its nearest`);
+  const cap = R.made.find((m) => m.name === 'cap'), hairF = R.made.find((m) => m.name === 'hair').f;
+  if (cap) {
+    // the cap: its inside within a centimetre of the hair all round, and no hair outside it above its rim
+    const lift = C === 'cap' ? 0.02 : 0;
+    let gap = 9, poke = 0;
+    for (let i = 0; i < cap.pos.length; i += 3) if (cap.pos[i + 1] > R.K.top - 0.01) gap = Math.min(gap, hairF([cap.pos[i], cap.pos[i + 1] + lift, cap.pos[i + 2]])); // the crown's top over the hair's
+    for (let i = 0; i < n; i++) { const p = [hair.pos[i * 3], hair.pos[i * 3 + 1], hair.pos[i * 3 + 2]]; if (p[1] > R.cap.rimY(p) + 0.004 && R.cap.inner(p) > 0.0085) poke++; }
+    say(gap < 0.01 && gap > -0.003 && poke === 0, `cap: its crown ${(gap * 1000).toFixed(1)} mm over the hair, ${poke} hair vertices through it`);
+  }
+  return fails;
+}
+
+// ── previews ──
+const TINT = (S, slot = 0) => ({ haircard: [1, 1, 1], skin: lin(SKIN), shirt: lin(S.name === 'r2' ? S.shirtTint : S.name === 'r1' && slot === 0 ? S.shirtTint : [[0.07, 0.07, 0.075], [0.85, 0.85, 0.82], [0.75, 0.42, 0.1], [0.12, 0.3, 0.5]][slot]), bottoms: [1, 1, 1], gear: [1, 1, 1], hair: [1, 1, 1] });
+function parts(R, pose = null, slot = 0) {
+  const tint = TINT(R.S, slot);
+  return R.made.filter((m) => m.name !== 'haircards').map((m) => {
+    const q = pose ? skin(m, pose) : m, t = tint[m.mat];
+    return { pos: q.pos, nrm: q.nrm, idx: m.idx, col: Float32Array.from(m.col, (x, i) => x * t[i % 3]), rough: m.mat === 'skin' ? 0.6 : 0.92, double: m.name === 'brows' };
+  });
+}
+const gripBar = (sz) => { const G = joints(sz).G, pos = [], nrm = [], idx = [], col = []; for (let i = 0; i <= 16; i++) for (const z of [-0.055, 0.055]) { const a = (i / 16) * 2 * Math.PI; pos.push(G[0] + 0.018 * Math.cos(a), G[1] + 0.018 * Math.sin(a), G[2] + z); nrm.push(Math.cos(a), Math.sin(a), 0); col.push(0.02, 0.02, 0.02); } for (let i = 0; i < 16; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); return { pos, nrm, idx, col, double: true }; };
+function sheets(R, dir) {
+  mkdirSync(dir, { recursive: true });
+  { const G = joints(1).G, c = [G[0], G[1] + 0.02, G[2]]; sheet([...parts(R), gripBar(1)], [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [0.01, -1, 0], [0.5, -0.5, 0.7]].map((d) => ({ dir: d, center: c, span: 0.2 })), join(dir, R.S.name + '-grip.png'), 520, 3); }
+  const P = parts(R), c = [0.02, 0.92, 0], hc = [0.02, HEAD_Y - 0.01, 0];
+  sheet(P, [[1, 0, 0], [0.7, 0.15, 0.7], [0, 0, 1], [-0.7, 0.15, 0.7], [-1, 0, 0], [0, 0, -1]].map((d) => ({ dir: d, center: c, span: 1.95 })), join(dir, R.S.name + '-stand.png'), 640, 3);
+  sheet(P, [[1, 0, 0], [0.7, 0.1, 0.7], [0, 0, 1], [-0.7, 0.2, 0.7], [-1, 0, 0], [0.3, 1, 0.01]].map((d) => ({ dir: d, center: hc, span: 0.36 })), join(dir, R.S.name + '-head.png'), 640, 3);
+  sheet(P, [{ dir: [0.7, 0.2, 0.7], center: [0, 1.3, 0], span: 0.75 }, { dir: [-0.7, 0.2, 0.7], center: [0, 1.3, 0], span: 0.75 }, { dir: [0.7, 0.1, 0.7], center: [0, 0.72, 0], span: 0.75 }, { dir: [-0.5, 0.1, 0.85], center: [0, 0.72, 0], span: 0.75 },
+    { dir: [0.5, 0.35, 0.8], center: [0.06, 0.07, 0.12], span: 0.36 }, { dir: [0, 0, 1], center: [0.06, 0.07, 0.12], span: 0.36 }, { dir: [0.1, 1, 0.01], center: [0.06, 0.07, 0.12], span: 0.36 }, { dir: [0.3, 0.2, 1], center: [0.03, 0.92, 0.2], span: 0.3 }], join(dir, R.S.name + '-detail.png'), 600, 4);
+  const views = [[0, 0, 1], [0.6, 0.25, 0.75], [1, 0.15, 0], [-0.6, 0.25, 0.75]].map((d) => ({ dir: d, center: [0.1, 0.85, 0], span: 1.75 }));
+  sheet([0.4, 2.0].flatMap((cr, i) => parts(R, ridePose(cr)).map((p) => (i ? { ...p, pos: p.pos.map((x, k) => (k % 3 === 2 ? x : x)) } : p)).filter(() => i === 0)), views, join(dir, R.S.name + '-ride.png'), 600, 4);
+}
+
+const argv = process.argv.slice(2), si = argv.indexOf('--sheet'), sheetDir = si >= 0 ? argv[si + 1] : null;
+let failed = 0;
+const which = argv.filter((a, i) => /^[0-2]$/.test(a) && (si < 0 || i !== si + 1)).map(Number);
+for (const ri of which.length ? which : [0, 1, 2]) {
+  const R = await build(ri, sheetDir);
+  if (sheetDir) sheets(R, sheetDir);
+  if (argv.includes('--check')) failed += check(R).length;
+  if (!process.env.RIDERS_NO_WRITE) { mkdirSync(OUT, { recursive: true }); await writeRider(R, join(OUT, R.S.name + '.rider'), boxUV); }
+}
+void [writeFileSync, REST, LEG, SHOULDER_Y];
+if (failed) { console.error(`make-riders: ${failed} check(s) failed`); process.exit(1); }

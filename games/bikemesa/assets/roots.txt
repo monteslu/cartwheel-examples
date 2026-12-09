@@ -116,3 +116,10 @@ models/perseverance.glb
 
 # Original BikeMesa sticker supplied by the project owner.
 bikes/bikemesa-sticker.png
+
+# The riders: tools/riders/make-riders.mjs (bodies from the CC0 base figure in tools/riders/cc0, see CREDITS)
+riders/r0.rider
+riders/r1.rider
+riders/r2.rider
+riders/hair.png
+riders/hair_n.png

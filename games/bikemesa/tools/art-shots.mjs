@@ -1,0 +1,102 @@
+// BikeMesa's launcher art and the README's screenshot, rendered by the built carts through romdev.
+//
+//   node games/bikemesa/tools/art-shots.mjs [--out out/bikemesa-art] [--only shots,readme,title,background,cover,icon]
+//                                           [--gl] [--art]
+//
+// shots       1920x1080 play shots with the HUD, one per track named in art/art.json's labels (the self-playing
+//             build rides each: BIKEMESA_START_TRACK, BIKEMESA_AUTORIDE); --art writes art/shot-1..4.jpg
+// readme      the same ride of Red Rock Run a little later; --art writes docs/screenshots/bikemesa.jpg
+// title       1920x1080, the title screen as the game draws it; --art writes art/title.jpg
+// background  3840x2160, the canyon from far back with no HUD (BIKEMESA_CAM_WIDE); --art writes art/background.jpg
+// cover       1200x1800 key art cut from a 4K frame of the rider in the canyon (BIKEMESA_ART_CAM), the logo
+//             laid over its top (ImageMagick); --art writes art/cover.jpg
+// icon        512x512: the rider and the bike on Leaf Fall, cut from a 1080p frame; --art writes art/icon.png
+//
+// Everything goes through romdev in ranges: one call steps a stretch of frames; the host is torn down at exit.
+// The server comes from ROMDEV_URL, else 127.0.0.1:7331. --gl renders with GL instead of WebGPU.
+import { mkdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { resolve, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+const ART = join(ROOT, 'games/bikemesa/art');
+const URL = (process.env.ROMDEV_URL || `http://127.0.0.1:${process.env.ROMDEV_PORT || 7331}`).replace(/\/+$/, '');
+const SESSION = `bikemesa-art-${process.pid}`;
+const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
+const OUT = resolve(ROOT, arg('--out', 'out/bikemesa-art'));
+const ONLY = arg('--only', 'shots,readme,title,background,cover,icon').split(',');
+const GL = process.argv.includes('--gl'), WRITE_ART = process.argv.includes('--art');
+const CARTS = resolve(ROOT, arg('--carts', 'build/cart-wgpu/carts'));
+mkdirSync(OUT, { recursive: true });
+
+const tool = async (name, args) => {
+  const r = await fetch(`${URL}/tool/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-romdev-session': SESSION }, body: JSON.stringify(args) });
+  const t = await r.text();
+  let j; try { j = JSON.parse(t); } catch { j = t; }
+  if (!r.ok || j?.error) throw new Error(`romdev ${name}: ${t.slice(0, 500)}`);
+  return j;
+};
+const bye = async () => { try { await tool('host', { op: 'shutdown' }); } catch {} };
+const load = async (cart, env, size) => {
+  const pairs = Object.entries(env);
+  const l = await tool('loadMedia', {
+    platform: 'wasmcart', path: join(CARTS, cart), ...(GL ? { wgpu: false } : {}),
+    // a fixed step and seed for the 1080p frames (the same frame every run); romdev runs those at 1080p only, so a 4K frame is taken without
+    ...(size && size[1] > 1080 ? {} : { deterministicStepMs: 16, deterministicSeed: 42 }),
+    ...(pairs.length ? { firstCommand: 'env ' + pairs.map(([k, v]) => `${k}=${v}`).join(' ') } : {}),
+    ...(size ? { preferredSize: { width: size[0], height: size[1] } } : {}),
+  });
+  if (!l.loaded) throw new Error('load: ' + JSON.stringify(l).slice(0, 300));
+};
+const shot = async (frames, path) => { await tool('frame', { op: 'stepAndShot', frames, path }); console.log('wrote', path); };
+const magick = (...a) => { const r = spawnSync('magick', a, { encoding: 'utf8' }); if (r.status) throw new Error('magick: ' + r.stderr); };
+const jpg = (from, to, q = 90) => magick(from, '-quality', String(q), to);
+
+// each play shot: its track (art.json's labels, in order) and the frame of the ride it is taken at
+const SHOTS = [
+  { track: 1, frame: +arg('--f1', 960) },   // Red Rock Run, the loop ahead
+  { track: 6, frame: +arg('--f2', 610) },   // Leaf Fall, the boardwalk past the barn
+  { track: 5, frame: +arg('--f3', 760) },   // Dune Sea
+  { track: 14, frame: +arg('--f4', 640) },  // Big Top Tumble, the circus tents
+];
+const RIDE = (track) => ({ BIKEMESA_START_TRACK: track, BIKEMESA_AUTORIDE: 1 });
+
+async function run() {
+  if (ONLY.includes('shots'))
+    for (let i = 0; i < SHOTS.length; i++) {
+      await load('bikemesa_auto.wasc', RIDE(SHOTS[i].track), [1920, 1080]);
+      await shot(SHOTS[i].frame, join(OUT, `shot-${i + 1}.png`));
+      if (WRITE_ART) jpg(join(OUT, `shot-${i + 1}.png`), join(ART, `shot-${i + 1}.jpg`));
+    }
+  if (ONLY.includes('readme')) {
+    await load('bikemesa_auto.wasc', RIDE(1), [1920, 1080]);
+    await shot(+arg('--fr', 560), join(OUT, 'readme.png'));
+    if (WRITE_ART) jpg(join(OUT, 'readme.png'), join(ROOT, 'docs/screenshots/bikemesa.jpg'), 88);
+  }
+  if (ONLY.includes('title')) {
+    await load('bikemesa.wasc', {}, [1920, 1080]);
+    await shot(+arg('--ft', 200), join(OUT, 'title.png'));
+    if (WRITE_ART) jpg(join(OUT, 'title.png'), join(ART, 'title.jpg'));
+  }
+  if (ONLY.includes('background')) {
+    await load('bikemesa_auto.wasc', { ...RIDE(1), BIKEMESA_NO_HUD: 1, BIKEMESA_CAM_WIDE: 1 }, [3840, 2160]);
+    await shot(+arg('--fb', 900), join(OUT, 'background.png'));
+    if (WRITE_ART) jpg(join(OUT, 'background.png'), join(ART, 'background.jpg'), 88);
+  }
+  if (ONLY.includes('cover')) {
+    // from above and ahead of the rider as the loop comes up; the middle third of the frame is the cover
+    await load('bikemesa_auto.wasc', { ...RIDE(1), BIKEMESA_NO_HUD: 1, BIKEMESA_ART_CAM: `"${arg('--cover-cam', '2.6 2.4 4.0 0.85')}"` }, [3840, 2160]);
+    await shot(+arg('--fc', 1010), join(OUT, 'cover-4k.png'));
+    magick(join(OUT, 'cover-4k.png'), '-crop', `1440x2160+${arg('--cover-x', 710)}+0`, '+repage', '-resize', '1200x1800', join(OUT, 'cover-plain.png')); // two thirds as wide as it is tall, round the rider (--cover-x: its left edge in the 4K frame)
+    magick(join(OUT, 'cover-plain.png'), '(', join(ART, 'logo.png'), '-trim', '+repage', '-resize', '1040x', ')', '-gravity', 'north', '-geometry', '+0+70', '-composite', join(OUT, 'cover.png'));
+    if (WRITE_ART) jpg(join(OUT, 'cover.png'), join(ART, 'cover.jpg'));
+  }
+  if (ONLY.includes('icon')) {
+    await load('bikemesa_auto.wasc', { ...RIDE(6), BIKEMESA_NO_HUD: 1, BIKEMESA_ART_CAM: `"${arg('--icon-cam', '0.9 0.5 3.4 0.75')}"` }, [1920, 1080]);
+    await shot(+arg('--fi', 700), join(OUT, 'icon-1080.png'));
+    magick(join(OUT, 'icon-1080.png'), '-gravity', 'center', '-crop', '53.33%x94.8%+0+0', '+repage', '-resize', '512x512!', join(OUT, 'icon.png')); // a square from the frame's middle
+    if (WRITE_ART) magick(join(OUT, 'icon.png'), join(ART, 'icon.png'));
+  }
+}
+try { await run(); } finally { await bye(); }

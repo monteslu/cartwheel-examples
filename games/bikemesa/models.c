@@ -7,10 +7,14 @@
  *   bikes   16-inch folding frame, 26-inch ornamented cruiser and 27.5-inch
  *           mid-bar e-bike, plus the articulated DJ cargo tricycle. Shared fit points keep wheels and rider contacts
  *           aligned with bike.c's Box2D bodies.
- *   rider   tapered limbs (lathe profiles): a black cotton t-shirt, khaki
- *           cargo shorts with pockets, bare arms and shins, short white
- *           socks, black shoes, a black baseball cap (it flies off in a
- *           crash), warm medium-brown skin
+ *   rider   three skinned figures sculpted by tools/riders/make-riders.mjs
+ *           (assets/riders/r<n>.rider): bodies and faces, hands closed on
+ *           the grips, shirts, cargo shorts or jeans, socks, shoes, hair.
+ *           The first: a black cotton t-shirt, khaki cargo shorts with
+ *           pockets, bare arms and shins, short white socks, black shoes,
+ *           a black baseball cap worn backwards (it flies off in a crash),
+ *           warm medium-brown skin. Each is bound to the bones below (the
+ *           torso, the head, two an arm, two a leg, the feet, the cap)
  * Frame coordinates come from game.h; the meshes themselves are render-only. */
 #include <stdlib.h>
 #include <stdio.h>
@@ -29,7 +33,7 @@ static t3_color lin(float r, float g, float b) {
 typedef struct model_t {
   t3_object *root;
   t3_object *cargo, *fork, *alien[ALIEN_PARTS];
-  t3_object *frame, *rear, *front, *rear_guard, *front_guard, *crank, *cap, *neck;
+  t3_object *frame, *rear, *front, *rear_guard, *front_guard, *crank, *cap;
   t3_object *limb[RAG_COUNT];  /* each a group placed by its 2D xform; the mesh inside runs along +x */
   t3_object *limb_r[RAG_COUNT]; /* the right arm / leg copies while riding (same pose, other side) */
   t3_object *foot[2];         /* ankle hinges: shoes turn independently of the shins */
@@ -177,7 +181,7 @@ static t3_geometry *geo_spokes(float hub_r, float rim_r, int count) {
 }
 
 typedef struct mats {
-  t3_material *paint, *alloy, *rubber, *black, *saddle, *shirt, *shorts, *skin, *sock, *shoe, *cap, *guard, *sole, *tread, *worn, *lace;
+  t3_material *paint, *alloy, *rubber, *black, *saddle, *shirt, *shorts, *skin, *gear, *hair, *haircard, *guard, *sole;
 } mats;
 
 static t3_object *build_wheel(const mats *m, t3_geometry *spokes, float radius, int model) {
@@ -211,180 +215,6 @@ static t3_object *build_wheel(const mats *m, t3_geometry *spokes, float radius, 
   return w;
 }
 
-
-/* ── shoes: a lofted low-top sneaker (heel at -x, toe at +x, y up) ────── */
-static float sh_top(float x) {  /* the upper's height: collar at the ankle, sloping to the toe box */
-  if (x < 0.02f) return 0.095f - 0.012f * (x < -0.06f ? (-0.06f - x) / 0.025f : 0);
-  float t = cw_clampf((x - 0.02f) / 0.15f, 0, 1);
-  return 0.095f - 0.05f * t * (2 - t);
-}
-static float sh_width(float x) {
-  float t = (x + 0.085f) / 0.27f;                                  /* 0 heel .. 1 toe */
-  float w = 0.036f + 0.014f * cw_sin(cw_clampf(t * 1.25f, 0, 1) * 1.5707963f);
-  float tip = cw_clampf((1 - t) / 0.12f, 0, 1), heel = cw_clampf(t / 0.06f, 0, 1);
-  return w * sqrtf(tip) * sqrtf(heel);
-}
-static float sh_spring(float x) { return x > 0.12f ? (x - 0.12f) * (x - 0.12f) * 4.0f : 0; } /* the toe lifts */
-/* a loft between y0(x) and y1(x), width w(x)*wk, as an indexed smooth mesh */
-static t3_geometry *loft(float x0, float x1, float (*y0f)(float), float (*y1f)(float), float wk, int S, int R) {
-  int nv = (S + 1) * R + 2, ni = S * R * 6 + R * 6;
-  float *pos = malloc(sizeof(float) * 3 * (size_t)nv), *uv = malloc(sizeof(float) * 2 * (size_t)nv);
-  uint32_t *idx = malloc(sizeof(uint32_t) * (size_t)ni);
-  int v = 0, k = 0;
-  for (int i = 0; i <= S; i++) {
-    float x = x0 + (x1 - x0) * i / S, ya = y0f(x), yb = y1f(x), w = sh_width(x) * wk;
-    float yc = (ya + yb) * 0.5f, hh = (yb - ya) * 0.5f;
-    for (int j = 0; j < R; j++) {
-      float a = j * 6.2831853f / R, sa, ca;
-      cw_sincos(a, &sa, &ca);
-      /* a superellipse: boxy sides, a rounded top */
-      float sz = ca < 0 ? -cw_pow(-ca, 0.6f) : cw_pow(ca, 0.6f), sy = sa < 0 ? -cw_pow(-sa, 0.8f) : cw_pow(sa, 0.8f);
-      pos[v * 3] = x, pos[v * 3 + 1] = yc + hh * sy, pos[v * 3 + 2] = w * sz;
-      uv[v * 2] = (x - x0) / (x1 - x0) * 3, uv[v * 2 + 1] = (float)j / R;
-      v++;
-    }
-  }
-  int heelc = v, toec = v + 1;
-  pos[v * 3] = x0, pos[v * 3 + 1] = (y0f(x0) + y1f(x0)) * 0.5f, pos[v * 3 + 2] = 0, uv[v * 2] = uv[v * 2 + 1] = 0, v++;
-  pos[v * 3] = x1, pos[v * 3 + 1] = (y0f(x1) + y1f(x1)) * 0.5f, pos[v * 3 + 2] = 0, uv[v * 2] = uv[v * 2 + 1] = 0, v++;
-  for (int i = 0; i < S; i++)
-    for (int j = 0; j < R; j++) {
-      uint32_t a = (uint32_t)(i * R + j), b = (uint32_t)(i * R + (j + 1) % R), c = a + (uint32_t)R, d = b + (uint32_t)R;
-      idx[k++] = a, idx[k++] = c, idx[k++] = b, idx[k++] = b, idx[k++] = c, idx[k++] = d;
-    }
-  for (int j = 0; j < R; j++) {
-    idx[k++] = (uint32_t)heelc, idx[k++] = (uint32_t)j, idx[k++] = (uint32_t)((j + 1) % R);
-    idx[k++] = (uint32_t)toec, idx[k++] = (uint32_t)(S * R + (j + 1) % R), idx[k++] = (uint32_t)(S * R + j);
-  }
-  t3_geometry *g = t3_geometry_new();
-  set_attr(g, T3_ATTR_POSITION, t3_attribute_new(T3_FLOAT32, pos, v, 3));
-  set_attr(g, T3_ATTR_UV, t3_attribute_new(T3_FLOAT32, uv, v, 2));
-  set_index(g, t3_attribute_new(T3_UINT32, idx, k, 1));
-  t3_geometry_compute_vertex_normals(g);
-  free(pos);
-  free(uv);
-  free(idx);
-  return g;
-}
-static float y_sole0(float x) { return sh_spring(x); }
-static float y_sole1(float x) { return 0.026f + sh_spring(x); }
-static float y_tread1(float x) { return 0.008f + sh_spring(x); }
-static float y_up0(float x) { return 0.02f + sh_spring(x); }
-static float y_up1(float x) { return sh_top(x) + sh_spring(x); }
-static float y_toe0(float x) { return 0.022f + sh_spring(x); }
-static float y_toe1(float x) { return (x > 0.11f ? sh_top(x) + 0.0015f : 0.023f) + sh_spring(x); }
-
-/* a whole shoe in a group: sole (off-white midsole edge, a dark tread),
- * the black suede upper, a worn lighter toe, laces over the tongue, the
- * collar around the ankle */
-static t3_object *shoe_build(t3_material *upper, t3_material *sole, t3_material *tread, t3_material *worn, t3_material *lace) {
-  t3_object *g = t3_group_new();
-  t3_geometry *gs = loft(-0.088f, 0.188f, y_sole0, y_sole1, 1.08f, 20, 16);
-  t3_geometry *gt = loft(-0.086f, 0.186f, y_sole0, y_tread1, 1.1f, 20, 16);
-  t3_geometry *gu = loft(-0.085f, 0.185f, y_up0, y_up1, 1.0f, 24, 18);
-  t3_geometry *gw = loft(0.1f, 0.184f, y_toe0, y_toe1, 1.02f, 10, 18);
-  mesh(g, gs, sole);
-  mesh(g, gt, tread);
-  mesh(g, gu, upper);
-  mesh(g, gw, worn);
-  /* laces: four little bars across the tongue */
-  t3_geometry *lb = t3_box_geometry_new(0.012f, 0.006f, 0.05f, 1, 1, 1);
-  for (int i = 0; i < 4; i++) {
-    float x = 0.035f + i * 0.022f;
-    t3_mesh *l = mesh(g, lb, lace);
-    l->base.position = (t3_vec3){ x, sh_top(x) + sh_spring(x) + 0.004f, 0 };
-    t3_object_set_rotation(&l->base, 0, (i & 1) ? 0.35f : -0.35f, -0.25f);
-  }
-  /* the collar: a padded ring around the ankle opening */
-  t3_geometry *col = t3_torus_geometry_new(0.038f, 0.008f, 6, 18, 6.2831853f);
-  t3_mesh *cm = mesh(g, col, upper);
-  cm->base.position = (t3_vec3){ -0.03f, 0.094f, 0 };
-  cm->base.scale = (t3_vec3){ 1.25f, 1, 0.95f };
-  t3_object_set_rotation(&cm->base, 1.5707963f, 0, 0);
-  t3_geometry *rel[] = { gs, gt, gu, gw, lb, col };
-  for (int i = 0; i < 6; i++) t3_release(rel[i]);
-  return g;
-}
-
-/* A compact closed grip shared by both riders. */
-static t3_object *grip_hand_build(t3_material *skin, float side) {
-  t3_object *g = t3_group_new();
-  t3_geometry *ball = t3_sphere_geometry_new(1, 10, 8);
-  t3_mesh *palm = mesh(g, ball, skin);
-  palm->base.position = (t3_vec3){ 0.008f, 0.007f, 0 };
-  palm->base.scale = (t3_vec3){ 0.046f, 0.025f, 0.047f };
-  for (int i = 0; i < 4; i++) {
-    t3_mesh *finger = mesh(g, ball, skin);
-    finger->base.position = (t3_vec3){ 0.035f, -0.018f, (-0.029f + i * 0.019f) * side };
-    finger->base.scale = (t3_vec3){ 0.025f, 0.026f, 0.009f };
-  }
-  /* Both thumbs lie on the inside edge of their own grip, toward the stem. */
-  t3_mesh *thumb = mesh(g, ball, skin);
-  thumb->base.position = (t3_vec3){ -0.018f, 0.008f, -0.045f * side };
-  thumb->base.scale = (t3_vec3){ 0.03f, 0.015f, 0.018f };
-  t3_release(ball);
-  return g;
-}
-
-/* a limb: a lathe profile along +y, turned to run along the group's +x; the
- * mesh can start and stop part way (a sleeve) */
-static t3_mesh *limb_part(t3_object *grp, float len, float r0, float r1, float from, float to, float puff, t3_material *m, float z) {
-  enum { K = 9 };
-  t3_vec2 prof[K];
-  for (int i = 0; i < K; i++) {
-    float t = (float)i / (K - 1), at = from + (to - from) * t;
-    float r = (r0 + (r1 - r0) * at) * puff;
-    float end = i == 0 || i == K - 1 ? (from == 0 && i == 0) || (to == 1 && i == K - 1) ? 0.25f : 0.92f : i == 1 || i == K - 2 ? 0.97f : 1;
-    float bulge = 1 + 0.12f * cw_sin(at * 3.1415927f);
-    prof[i] = (t3_vec2){ r * end * bulge, -r0 * 0.5f * (from == 0) + (len + r0 * 0.5f + r1 * 0.5f) * at };
-  }
-  t3_geometry *g = t3_lathe_geometry_new(prof, K, 14, 0, 6.2831853f);
-  t3_mesh *me = mesh(grp, g, m);
-  me->base.position.z = z;
-  t3_object_set_rotation(&me->base, 0, 0, -1.5707963f);
-  t3_release(g);
-  return me;
-}
-static void shirt_torso(t3_object *grp, t3_material *m, bool slim) {
-  /* The shirt narrows into an ordinary neck opening, with no raised collar. */
-  const t3_vec2 prof[] = { { 0.16f, 0.05f }, { 0.16f, 0.07f }, { 0.155f, 0.12f },
-                           { 0.14f, 0.22f }, { 0.14f, 0.42f }, { 0.16f, 0.50f },
-                           { 0.13f, 0.54f }, { 0.062f, 0.565f }, { 0.052f, 0.575f } };
-  t3_geometry *g = t3_lathe_geometry_new(prof, 9, 14, 0, 6.2831853f);
-  t3_mesh *me = mesh(grp, g, m);
-  t3_object_set_rotation(&me->base, 0, 0, -1.5707963f);
-  me->base.scale=(t3_vec3){slim?1:1.04f,1,slim?1:1.23f};
-  t3_release(g);
-}
-/* A thin, closed visor with a rounded outline, pointing behind the head (-X). */
-static t3_geometry *cap_bill(void) {
-  enum { ROWS=7,COLS=17,N=ROWS*COLS,MAX_I=2*(ROWS-1)*(COLS-1)*6+2*(ROWS+COLS-2)*6 };
-  float pos[N*2*3],uv[N*2*2];uint32_t idx[MAX_I];int ni=0;
-  for(int side=0;side<2;side++)for(int r=0;r<ROWS;r++)for(int c=0;c<COLS;c++) {
-    float t=(float)r/(ROWS-1),u=2.f*c/(COLS-1)-1;
-    int v=side*N+r*COLS+c;
-    float root=-.10f+.025f*u*u,tip=-.21f+.045f*u*u;
-    pos[v*3]=root+(tip-root)*t;
-    pos[v*3+1]=-.027f-.013f*t-.013f*u*u-side*.005f;
-    pos[v*3+2]=u*(.075f+.018f*sinf(t*3.1415927f));
-    uv[v*2]=t;uv[v*2+1]=(u+1)*.5f;
-  }
-  for(int side=0;side<2;side++)for(int r=0;r<ROWS-1;r++)for(int c=0;c<COLS-1;c++) {
-    uint32_t a=side*N+r*COLS+c,b=a+COLS,d=a+1,e=b+1;
-    uint32_t tri[]={a,b,d,d,b,e};
-    for(int j=0;j<6;j+=3){idx[ni++]=tri[j];idx[ni++]=tri[j+(side?2:1)];idx[ni++]=tri[j+(side?1:2)];}
-  }
-  uint32_t edge[2*(ROWS+COLS-2)];int ne=0;
-  for(int r=0;r<ROWS;r++)edge[ne++]=r*COLS;
-  for(int c=1;c<COLS;c++)edge[ne++]=(ROWS-1)*COLS+c;
-  for(int r=ROWS-2;r>=0;r--)edge[ne++]=r*COLS+COLS-1;
-  for(int c=COLS-2;c>0;c--)edge[ne++]=c;
-  for(int j=0;j<ne;j++){uint32_t a=edge[j],b=edge[(j+1)%ne];uint32_t tri[]={a,a+N,b,b,a+N,b+N};for(int k=0;k<6;k++)idx[ni++]=tri[k];}
-  t3_geometry *g=t3_geometry_new();
-  set_attr(g,T3_ATTR_POSITION,t3_attribute_new(T3_FLOAT32,pos,N*2,3));
-  set_attr(g,T3_ATTR_UV,t3_attribute_new(T3_FLOAT32,uv,N*2,2));
-  set_index(g,t3_attribute_new(T3_UINT32,idx,ni,1));t3_geometry_compute_vertex_normals(g);return g;
-}
 static t3_object *limb_group(t3_object *root) {
   t3_object *grp = t3_group_new();
   t3_object_add(root, grp);
@@ -392,50 +222,24 @@ static t3_object *limb_group(t3_object *root) {
   return grp;
 }
 
-/* Opaque curved hair cards: broad coverage near the crown, tapered overlapping
- * clumps at the hairline. Their length varies by region so the face and ears
- * remain visible while the back reaches the nape. */
-static t3_geometry *medium_hair_cards(bool fuller) {
-  enum { CLUMPS = 32, ROWS = 7, VERTS = CLUMPS * ROWS * 3, INDICES = CLUMPS * (ROWS - 1) * 24 };
-  float *pos = malloc(sizeof(float) * 3 * VERTS);
-  uint32_t *idx = malloc(sizeof(uint32_t) * INDICES);
-  int k = 0;
-  for (int c = 0; c < CLUMPS; c++) {
-    float phi = 6.2831853f * c / CLUMPS;
-    float front = -cw_cos(phi);
-    float end = front > 0.4f ? 1.02f : front < -0.35f ? 2.13f : 1.53f;
-    end += 0.055f * cw_sin(c * 2.4f) + (fuller ? (front > 0.4f ? 0.08f : 0.19f) : 0);
-    for (int row = 0; row < ROWS; row++) {
-      float t = (float)row / (ROWS - 1);
-      float theta = 0.13f + (end - 0.13f) * t;
-      float half = 0.135f * (1 - 0.25f * t);
-      for (int side = 0; side < 3; side++) {
-        float p = phi + (side - 1) * half + 0.18f * t;
-        float r = 0.118f + (fuller ? 0.012f : 0) + (side == 1 ? 0.008f : 0) + 0.003f * cw_sin(t * 3.1415927f);
-        int v = (c * ROWS * 3 + row * 3 + side) * 3;
-        pos[v] = 0.01f - r * cw_cos(p) * cw_sin(theta);
-        pos[v + 1] = -0.015f + r * cw_cos(theta);
-        pos[v + 2] = r * cw_sin(p) * cw_sin(theta);
-      }
+/* the riders' hair texture and its normal map (tools/riders/hair-tex.mjs), decoded once */
+static t3_texture *hair_tex[2];
+static t3_texture *hair_texture(bool normal) {
+  if (!hair_tex[normal]) {
+    size_t size = 0;
+    void *bytes = cw_asset_load(normal ? "riders/hair_n.png" : "riders/hair.png", &size);
+    t3_texture *tx = bytes ? t3_texture_load_memory(bytes, size) : NULL;
+    free(bytes);
+    if (tx) {
+      tx->wrap_s = tx->wrap_t = T3_REPEAT;
+      tx->color_space = normal ? T3_NO_COLOR_SPACE : T3_SRGB_COLOR_SPACE;
+      tx->generate_mipmaps = true, tx->min_filter = T3_LINEAR_MIPMAP_LINEAR;
+      tx->version++;
     }
-    for (int row = 0; row < ROWS - 1; row++)
-      for (int side = 0; side < 2; side++) {
-        uint32_t a = c * ROWS * 3 + row * 3 + side, b = a + 1, d = a + 3, e = d + 1;
-        idx[k++] = a; idx[k++] = b; idx[k++] = d;
-        idx[k++] = b; idx[k++] = e; idx[k++] = d;
-        idx[k++] = d; idx[k++] = b; idx[k++] = a;
-        idx[k++] = d; idx[k++] = e; idx[k++] = b;
-      }
+    hair_tex[normal] = tx;
   }
-  t3_geometry *g = t3_geometry_new();
-  set_attr(g, T3_ATTR_POSITION, t3_attribute_new(T3_FLOAT32, pos, VERTS, 3));
-  set_index(g, t3_attribute_new(T3_UINT32, idx, k, 1));
-  t3_geometry_compute_vertex_normals(g);
-  free(pos);
-  free(idx);
-  return g;
+  return hair_tex[normal];
 }
-
 static void make_mats(mats *m) {
   /* deep racing green, metallic, a fine flake under a thick clear coat */
   m->paint = t3_mesh_physical_material_new(0xffffff);
@@ -469,7 +273,8 @@ static void make_mats(mats *m) {
   m->saddle->roughness = 0.45f;
   m->saddle->clearcoat = 0.5f;
   m->saddle->clearcoat_roughness = 0.3f;
-  /* a plain black cotton t-shirt: soft sheen, folds in the normal map */
+  /* the rider's five materials; each mesh's vertex colours carry its shading, seams and the colours of its parts */
+  /* a plain cotton shirt in the player's colour: soft sheen, the weave in the normal map */
   m->shirt = t3_mesh_physical_material_new(0xffffff);
   m->shirt->color = jeans_rider() ? lin(.035f,.035f,.04f) :
                     slim_rider() && rider_ix == 0 ? lin(0.85f, 0.11f, 0.095f) : lin(SHIRT[rider_ix][0], SHIRT[rider_ix][1], SHIRT[rider_ix][2]);
@@ -477,15 +282,16 @@ static void make_mats(mats *m) {
   m->shirt->sheen = 1;
   m->shirt->sheen_color = lin(0.38f, 0.38f, 0.42f);
   m->shirt->sheen_roughness = 0.6f;
-  tex_apply(m->shirt, TEX_COTTON, 2, 2, 0.9f, 1);
-  /* khaki cargo shorts: cotton twill */
+  m->shirt->vertex_colors = true;
+  tex_apply(m->shirt, TEX_COTTON, 1, 1, 0.9f, 1);
+  /* khaki cargo shorts (cotton twill) or blue jeans: their colour is in the mesh */
   m->shorts = t3_mesh_physical_material_new(0xffffff);
-  m->shorts->color = jeans_rider() ? lin(.035f,.105f,.37f) : slim_rider() ? lin(0.52f, 0.45f, 0.31f) : lin(0.66f, 0.58f, 0.4f);
   m->shorts->roughness = jeans_rider() ? .95f : 0.85f;
   m->shorts->sheen = jeans_rider() ? .16f : 0.6f;
   m->shorts->sheen_color = jeans_rider() ? lin(.08f,.14f,.3f) : lin(0.85f, 0.8f, 0.65f);
   m->shorts->sheen_roughness = 0.6f;
-  tex_apply(m->shorts, TEX_FABRIC, 3, 3, 0.8f, 1);
+  m->shorts->vertex_colors = true;
+  tex_apply(m->shorts, TEX_FABRIC, 1, 1, 0.8f, 1);
   /* warm medium-brown skin (#9E6A45): a soft warm sheen stands in for
    * subsurface glow */
   m->skin = t3_mesh_physical_material_new(0xffffff);
@@ -495,43 +301,39 @@ static void make_mats(mats *m) {
   m->skin->sheen_color = lin(0.95f, 0.55f, 0.4f);
   m->skin->sheen_roughness = 0.45f;
   m->skin->specular_intensity = 0.6f;
-  m->sock = t3_mesh_standard_material_new(0xffffff);
-  m->sock->color = lin(0.9f, 0.9f, 0.87f);
-  m->sock->roughness = 0.95f;
-  /* black canvas / suede shoes: an off-white midsole, a dark tread, a worn toe, dark laces */
-  m->shoe = t3_mesh_physical_material_new(0xffffff);
-  m->shoe->color = slim_rider() ? lin(0.32f, 0.17f, 0.085f) : lin(0.05f, 0.05f, 0.055f);
-  m->shoe->roughness = 0.8f;
-  m->shoe->sheen = 0.5f;
-  m->shoe->sheen_color = lin(0.3f, 0.3f, 0.32f);
-  m->shoe->sheen_roughness = 0.6f;
-  tex_apply(m->shoe, TEX_FABRIC, 2, 2, 0.8f, 1);
-  m->worn = t3_mesh_physical_material_new(0xffffff);
-  m->worn->color = slim_rider() ? lin(0.44f, 0.26f, 0.14f) : lin(0.13f, 0.13f, 0.135f);
-  m->worn->roughness = 0.85f;
-  m->worn->sheen = 0.6f;
-  m->worn->sheen_color = lin(0.4f, 0.4f, 0.4f);
+  m->skin->vertex_colors = true;
+  /* socks, canvas shoes (an off-white midsole, a dark tread, a worn toe, dark laces) and the cap: matte cloth */
+  m->gear = t3_mesh_physical_material_new(0xffffff);
+  m->gear->roughness = 0.84f;
+  m->gear->sheen = 0.5f;
+  m->gear->sheen_color = lin(0.3f, 0.3f, 0.32f);
+  m->gear->sheen_roughness = 0.6f;
+  m->gear->vertex_colors = true;
+  tex_apply(m->gear, TEX_FABRIC, 2, 2, 0.6f, 1);
+  /* hair, brows and the beard: strands from the hair texture (each lock is laid out along it), matte, with a soft band
+   * of light across the strands (anisotropy along them); the cards at the locks' ends are cut to strands by its alpha */
+  for (int k = 0; k < 2; k++) {
+    t3_material *h = t3_mesh_physical_material_new(0xffffff);
+    h->roughness = 0.76f;
+    h->sheen = 0.2f;
+    h->sheen_color = lin(0.34f, 0.3f, 0.3f);
+    h->sheen_roughness = 0.5f;
+    h->specular_intensity = 0.22f;
+    h->anisotropy = 0.3f;
+    h->anisotropy_rotation = 1.5707963f; /* the strands run along v */
+    h->vertex_colors = true;
+    t3_material_set_texture(h, T3_MAP, hair_texture(false));
+    t3_material_set_texture(h, T3_NORMAL_MAP, hair_texture(true));
+    h->normal_scale = (t3_vec2){ 0.35f, 0.35f };
+    if (k) h->alpha_test = 0.42f, h->side = T3_DOUBLE_SIDE;
+    *(k ? &m->haircard : &m->hair) = h;
+  }
   m->sole = t3_mesh_standard_material_new(0xffffff);
   m->sole->color = lin(0.86f, 0.85f, 0.8f);
   m->sole->roughness = 0.7f;
-  m->tread = t3_mesh_standard_material_new(0xffffff);
-  m->tread->color = lin(0.12f, 0.11f, 0.11f);
-  m->tread->roughness = 0.9f;
-  m->lace = t3_mesh_standard_material_new(0xffffff);
-  m->lace->color = lin(0.18f, 0.18f, 0.19f);
-  m->lace->roughness = 0.75f;
-  /* a black cotton baseball cap, a little worn */
-  m->cap = t3_mesh_physical_material_new(0xffffff);
-  m->cap->color = lin(0.055f, 0.055f, 0.06f);
-  m->cap->roughness = 0.88f;
-  m->cap->sheen = 0.7f;
-  m->cap->sheen_color = lin(0.4f, 0.4f, 0.43f);
-  m->cap->sheen_roughness = 0.6f;
-  tex_apply(m->cap, TEX_COTTON, 1, 1, 1.0f, 1);
 }
 static void free_mats(mats *m) {
-  t3_material *all[] = { m->paint, m->alloy, m->rubber, m->black, m->saddle, m->shirt, m->shorts, m->skin, m->sock, m->shoe,
-                         m->cap, m->guard, m->sole, m->tread, m->worn, m->lace };
+  t3_material *all[] = { m->paint, m->alloy, m->rubber, m->black, m->saddle, m->shirt, m->shorts, m->skin, m->gear, m->hair, m->haircard, m->guard, m->sole };
   for (int i = 0; i < (int)CW_ARRAY_LEN(all); i++) t3_release(all[i]);
 }
 
@@ -857,14 +659,130 @@ static t3_geometry *skin_geometry(const part *ps, int n, bool far) {
   free(col), free(si), free(sw);
   return g;
 }
+/* ── the riders' files (tools/riders/write.mjs): meshes in the rest pose, each vertex on up to four of these bones ── */
+enum { RB_TORSO, RB_HEAD, RB_UARM_L, RB_FARM_L, RB_UARM_R, RB_FARM_R, RB_THIGH_L, RB_SHIN_L, RB_THIGH_R, RB_SHIN_R, RB_FOOT_L, RB_FOOT_R, RB_CAP, RB_COUNT };
+enum { RM_SKIN, RM_SHIRT, RM_BOTTOMS, RM_GEAR, RM_HAIR, RM_HAIRCARD, RM_COUNT };
+#define REST_LEG 0.44f /* the legs the files were made with (bike_leg_length of most bikes) */
+static uint8_t *rider_bytes; /* the rider being built: its file, its materials */
+static size_t rider_size;
+static t3_material *rider_mats[RM_COUNT];
+static t3_object *rider_bone(int b) {
+  switch (b) {
+  case RB_TORSO: return M.limb[RAG_TORSO];
+  case RB_HEAD: return M.limb[RAG_HEAD];
+  case RB_UARM_L: return M.limb[RAG_UARM_L];
+  case RB_FARM_L: return M.limb[RAG_FARM_L];
+  case RB_UARM_R: return M.limb[RAG_UARM_R];
+  case RB_FARM_R: return M.limb[RAG_FARM_R];
+  case RB_THIGH_L: return M.limb[RAG_THIGH_L];
+  case RB_SHIN_L: return M.limb[RAG_SHIN_L];
+  case RB_THIGH_R: return M.limb[RAG_THIGH_R];
+  case RB_SHIN_R: return M.limb[RAG_SHIN_R];
+  case RB_FOOT_L: return M.foot[0];
+  case RB_FOOT_R: return M.foot[1];
+  default: return M.cap ? M.cap : M.limb[RAG_HEAD];
+  }
+}
+/* a bone's place in the rest pose (the pick screen's standing figure, main.c person_preview_pose) with legs of a length:
+ * where it is and the turn of its +x about z */
+static void rider_rest(int b, float leg, t3_mat4 *out) {
+  float hip = 2 * leg + 0.1f, sh = hip + 0.52f;
+  t3_vec3 p = { 0, hip, 0 };
+  float a = 0;
+  switch (b) {
+  case RB_TORSO: a = 1.5707963f; break;
+  case RB_HEAD: p.y = sh + 0.22f; break;
+  case RB_UARM_L: case RB_UARM_R: p.y = sh, a = -1.65f; break;
+  case RB_FARM_L: case RB_FARM_R: p.x = -0.024f, p.y = sh - 0.299f, a = -1.4f; break;
+  case RB_THIGH_L: case RB_THIGH_R: a = -1.5707963f; break;
+  case RB_SHIN_L: case RB_SHIN_R: p.y = hip - leg, a = -1.5707963f; break;
+  case RB_FOOT_L: p.y = 0.1f, p.z = 0.12f; break;
+  case RB_FOOT_R: p.y = 0.1f, p.z = -0.12f; break;
+  default: p.x = -0.005f, p.y = sh + 0.245f; break;
+  }
+  t3_mat4_compose(out, p, t3_quat_from_axis_angle((t3_vec3){ 0, 0, 1 }, a), (t3_vec3){ 1, 1, 1 });
+}
+/* how far up a vertex at height y on bone b moves when the legs are longer than the file's (the tall bike's rider) */
+static float rider_lift(int b, float y, float leg) {
+  float d = leg - REST_LEG;
+  switch (b) {
+  case RB_FOOT_L: case RB_FOOT_R: return 0;
+  case RB_SHIN_L: case RB_SHIN_R: return d * cw_clampf((y - 0.1f) / REST_LEG, 0, 1);
+  case RB_THIGH_L: case RB_THIGH_R: return d * (1 + cw_clampf((y - 0.1f - REST_LEG) / REST_LEG, 0, 1));
+  default: return 2 * d;
+  }
+}
+static float rider_srgb(uint8_t v) { float c = v / 255.0f; return c <= 0.04045f ? c / 12.92f : cw_pow((c + 0.055f) / 1.055f, 2.4f); }
+/* the mesh at *at (moved past it): its material and level of detail, and its geometry on the skeleton's bones bone_ix.
+ * tint: the far mesh's colours are each vertex's own times its material's */
+static t3_geometry *rider_geometry(const uint8_t **at, const uint8_t *end, const int *bone_ix, float leg, const t3_color *tint, uint32_t *mat, uint32_t *lod) {
+  const uint8_t *p = *at;
+  uint32_t h[4];
+  if (end - p < 16) return NULL;
+  memcpy(h, p, 16), p += 16;
+  uint32_t nv = h[2], ni = h[3];
+  if ((size_t)(end - p) < (size_t)nv * 44 + (size_t)ni * 4) return NULL;
+  *mat = h[0], *lod = h[1];
+  const uint8_t *pos = p, *nrm = pos + (size_t)nv * 12, *uv = nrm + (size_t)nv * 12, *col = uv + (size_t)nv * 8, *jn = col + (size_t)nv * 4, *wt = jn + (size_t)nv * 4,
+                *ix = wt + (size_t)nv * 4;
+  *at = ix + (size_t)ni * 4;
+  float *fp = malloc(sizeof(float) * 3 * nv), *fc = malloc(sizeof(float) * 3 * nv), *fj = malloc(sizeof(float) * 4 * nv), *fw = malloc(sizeof(float) * 4 * nv);
+  memcpy(fp, pos, sizeof(float) * 3 * nv);
+  for (uint32_t v = 0; v < nv; v++) {
+    float lift = 0;
+    for (int k = 0; k < 4; k++) {
+      int b = jn[v * 4 + k] < RB_COUNT ? jn[v * 4 + k] : 0;
+      float w = wt[v * 4 + k] / 255.0f;
+      fj[v * 4 + k] = (float)bone_ix[b], fw[v * 4 + k] = w;
+      lift += w * rider_lift(b, fp[v * 3 + 1], leg);
+    }
+    fp[v * 3 + 1] += lift;
+    t3_color t = tint && col[v * 4 + 3] < RM_COUNT ? tint[col[v * 4 + 3]] : (t3_color){ 1, 1, 1 };
+    fc[v * 3] = rider_srgb(col[v * 4]) * t.r, fc[v * 3 + 1] = rider_srgb(col[v * 4 + 1]) * t.g, fc[v * 3 + 2] = rider_srgb(col[v * 4 + 2]) * t.b;
+  }
+  t3_geometry *g = t3_geometry_new();
+  set_attr(g, T3_ATTR_POSITION, t3_attribute_new(T3_FLOAT32, fp, (int)nv, 3));
+  set_attr(g, T3_ATTR_NORMAL, t3_attribute_new(T3_FLOAT32, nrm, (int)nv, 3));
+  if (!tint) set_attr(g, T3_ATTR_UV, t3_attribute_new(T3_FLOAT32, uv, (int)nv, 2));
+  set_attr(g, T3_ATTR_COLOR, t3_attribute_new(T3_FLOAT32, fc, (int)nv, 3));
+  set_attr(g, T3_ATTR_SKIN_INDEX, t3_attribute_new(T3_FLOAT32, fj, (int)nv, 4));
+  set_attr(g, T3_ATTR_SKIN_WEIGHT, t3_attribute_new(T3_FLOAT32, fw, (int)nv, 4));
+  set_index(g, t3_attribute_new(T3_UINT32, ix, (int)ni, 1));
+  free(fp), free(fc), free(fj), free(fw);
+  return g;
+}
+/* two skinned geometries (position, normal, colour, bones) as one; either may be NULL */
+static t3_geometry *skin_join(t3_geometry *a, t3_geometry *b) {
+  if (!a || !b) return a ? a : b;
+  static const t3_attr_slot SL[] = { T3_ATTR_POSITION, T3_ATTR_NORMAL, T3_ATTR_COLOR, T3_ATTR_SKIN_INDEX, T3_ATTR_SKIN_WEIGHT };
+  int na = a->attributes[T3_ATTR_POSITION]->count, nb = b->attributes[T3_ATTR_POSITION]->count;
+  t3_geometry *g = t3_geometry_new();
+  for (int k = 0; k < (int)CW_ARRAY_LEN(SL); k++) {
+    const t3_attribute *x = a->attributes[SL[k]], *y = b->attributes[SL[k]];
+    int sz = x->item_size;
+    float *d = malloc(sizeof(float) * (size_t)((na + nb) * sz));
+    memcpy(d, x->array, sizeof(float) * (size_t)(na * sz));
+    memcpy(d + na * sz, y->array, sizeof(float) * (size_t)(nb * sz));
+    set_attr(g, SL[k], t3_attribute_new(T3_FLOAT32, d, na + nb, sz));
+    free(d);
+  }
+  int ia = a->index->count, ib = b->index->count;
+  uint32_t *ix = malloc(sizeof(uint32_t) * (size_t)(ia + ib));
+  memcpy(ix, a->index->array, sizeof(uint32_t) * (size_t)ia);
+  for (int i = 0; i < ib; i++) ix[ia + i] = ((const uint32_t *)b->index->array)[i] + (uint32_t)na;
+  set_index(g, t3_attribute_new(T3_UINT32, ix, ia + ib, 1));
+  free(ix);
+  t3_release(a), t3_release(b);
+  return g;
+}
 static t3_object *skin_mesh(t3_geometry *g, t3_material *mat, t3_skeleton *sk, const t3_object *like) {
   t3_skinned_mesh *sm = t3_skinned_mesh_new(g, mat);
   t3_release(g);
   /* the parts carry the rider's place in the world: bounds at the bind pose mean nothing */
   sm->mesh.base.frustum_culled = false;
-  sm->mesh.base.cast_shadow = like->cast_shadow;
-  sm->mesh.base.receive_shadow = like->receive_shadow;
-  sm->mesh.base.render_order = like->render_order;
+  sm->mesh.base.cast_shadow = like ? like->cast_shadow : true;
+  sm->mesh.base.receive_shadow = like ? like->receive_shadow : true;
+  sm->mesh.base.render_order = like ? like->render_order : 0;
   t3_object_add(M.root, sm);
   t3_release(sm);
   t3_object_update_world_matrix(sm, false, false);
@@ -875,7 +793,7 @@ static void skin_build(void) {
   t3_object *bones[MAX_BONES];
   int nb = 0;
   bones[nb++] = M.root; /* for the pieces no part moves */
-  t3_object *moving[] = { M.frame, M.rear, M.front, M.rear_guard, M.front_guard, M.crank, M.cap, M.neck, M.foot[0], M.foot[1], M.cargo, M.fork };
+  t3_object *moving[] = { M.frame, M.rear, M.front, M.rear_guard, M.front_guard, M.crank, M.cap, M.foot[0], M.foot[1], M.cargo, M.fork };
   for (int i = 0; i < (int)CW_ARRAY_LEN(moving); i++)
     if (moving[i]) bones[nb++] = moving[i];
   for (int i = 0; i < RAG_COUNT; i++) {
@@ -908,7 +826,22 @@ static void skin_build(void) {
         if (bones[k] == a) bone = k;
     ps[np++] = (part){ (t3_mesh *)o, bone };
   }
-  t3_skeleton *sk = t3_skeleton_new(bones, nb, NULL);
+  /* the bike's parts are bound where they were built; the rider's bones at the rider's rest pose */
+  t3_mat4 *inv = malloc(sizeof *inv * (size_t)nb);
+  for (int k = 0; k < nb; k++) t3_mat4_invert(&inv[k], &bones[k]->matrix_world);
+  int bone_ix[RB_COUNT] = { 0 };
+  float leg = bike_leg_length(selected_bike[rider_ix]);
+  for (int b = 0; b < RB_COUNT; b++) {
+    const t3_object *o = rider_bone(b);
+    for (int k = 1; k < nb; k++)
+      if (bones[k] == o) bone_ix[b] = k;
+    if (b == RB_CAP && !M.cap) continue;
+    t3_mat4 rest;
+    rider_rest(b, leg, &rest);
+    t3_mat4_invert(&inv[bone_ix[b]], &rest);
+  }
+  t3_skeleton *sk = t3_skeleton_new(bones, nb, inv);
+  free(inv);
   /* near: a skinned mesh per material (and shadow flags, attribute set) */
   part *run = malloc(sizeof *run * (size_t)np);
   bool *done = calloc((size_t)np, 1);
@@ -925,11 +858,33 @@ static void skin_build(void) {
     if (M.near_n < (int)CW_ARRAY_LEN(M.near_mesh))
       M.near_mesh[M.near_n++] = skin_mesh(skin_geometry(run, nr, false), ps[i].m->materials[0], sk, &ps[i].m->base);
   }
+  /* the rider: a mesh a material, and its far mesh */
+  t3_geometry *far_rider = NULL;
+  if (rider_bytes && rider_size > 8 && !memcmp(rider_bytes, "BMR1", 4)) {
+    const uint8_t *at = rider_bytes + 8, *end = rider_bytes + rider_size;
+    uint32_t count;
+    memcpy(&count, rider_bytes + 4, 4);
+    t3_color tint[RM_COUNT];
+    for (int k = 0; k < RM_COUNT; k++) tint[k] = rider_mats[k]->color;
+    for (uint32_t i = 0; i < count; i++) {
+      uint32_t mi, lod;
+      const uint8_t *was = at;
+      t3_geometry *g = rider_geometry(&at, end, bone_ix, leg, NULL, &mi, &lod);
+      if (!g) break;
+      if (lod) { /* again, with its colours tinted */
+        t3_release(g);
+        at = was;
+        far_rider = rider_geometry(&at, end, bone_ix, leg, tint, &mi, &lod);
+      } else if (mi < RM_COUNT && M.near_n < (int)CW_ARRAY_LEN(M.near_mesh)) M.near_mesh[M.near_n++] = skin_mesh(g, rider_mats[mi], sk, NULL);
+      else t3_release(g);
+    }
+  }
   /* far: everything in one, each part in its material's colour */
   t3_material *mat = t3_mesh_standard_material_new(0xffffff);
   mat->vertex_colors = true;
   mat->roughness = 0.7f;
-  M.far_mesh = np ? skin_mesh(skin_geometry(ps, np, true), mat, sk, &ps[0].m->base) : NULL;
+  t3_geometry *far_g = skin_join(np ? skin_geometry(ps, np, true) : NULL, far_rider);
+  M.far_mesh = far_g ? skin_mesh(far_g, mat, sk, np ? &ps[0].m->base : NULL) : NULL;
   if (M.far_mesh) M.far_mesh->visible = false;
   t3_release(mat);
   for (int i = 0; i < np; i++) ps[i].m->base.visible = false; /* the parts stay, as bones */
@@ -1044,155 +999,21 @@ void models_build_rider(cw_node parent, int idx) {
   t3_release(M.rear_guard);
   t3_release(M.front_guard);
 
-  /* All three riders share the same bones; the third wears long sleeves and
-   * full denim legs on the regular rider's proportions. */
-  for (int i = 0; i < RAG_COUNT; i++)
-    if (i != RAG_HEAD) M.limb[i] = limb_group(M.root);
-  shirt_torso(M.limb[RAG_TORSO], m.shirt, slim);
-  t3_geometry *seat = t3_sphere_geometry_new(0.115f, 16, 12);
-  t3_mesh *hips = mesh(M.limb[RAG_TORSO], seat, m.shorts);
-  hips->base.position = (t3_vec3){ -0.005f, 0.015f, 0 };
-  hips->base.scale = (t3_vec3){ 0.85f, 0.7f, slim ? 1.25f : 1.4f };
-  t3_release(seat);
-  for (int side = 0; side < 2; side++) {
-    float z = side ? -1 : 1;
-    int ua = side ? RAG_UARM_R : RAG_UARM_L, fa = side ? RAG_FARM_R : RAG_FARM_L;
-    int th = side ? RAG_THIGH_R : RAG_THIGH_L, sn = side ? RAG_SHIN_R : RAG_SHIN_L;
-    float width = slim ? 0.84f : 1;
-    limb_part(M.limb[ua], 0.3f, 0.05f, 0.044f, 0, 1, width, m.skin, 0.2f * z);
-    limb_part(M.limb[ua], 0.3f, 0.05f, 0.044f, 0, jeans ? 1.0f : 0.5f, 1.25f * width, m.shirt, 0.2f * z);
-    limb_part(M.limb[fa], 0.3f, 0.043f, 0.036f, 0, 1, width, m.skin, 0.22f * z);
-    if (jeans) limb_part(M.limb[fa], 0.3f, 0.047f, 0.039f, 0, .90f, width, m.shirt, 0.22f * z);
-    limb_part(M.limb[th], bike_leg_length(model), 0.09f, 0.065f, 0, 1, slim ? 0.92f : 1.2f, m.shorts, 0.1f * z);
-    if (jeans) limb_part(M.limb[sn], bike_leg_length(model), 0.075f, 0.062f, 0, 1, width, m.shorts, 0.12f * z);
-    else {
-      limb_part(M.limb[sn], bike_leg_length(model), 0.056f, 0.032f, 0, 1, width, m.skin, 0.12f * z);
-      limb_part(M.limb[sn], bike_leg_length(model), 0.056f, 0.032f, 0.70f, 0.97f, 1.03f * width, m.sock, 0.12f * z);
-    }
-    if (jeans) {
-      tube(M.limb[th], cyl, m.lace, (t3_vec2){.04f,-.065f}, (t3_vec2){.40f,-.042f}, .002f, .195f*z);
-      tube(M.limb[sn], cyl, m.lace, (t3_vec2){.02f,-.052f}, (t3_vec2){.40f,-.047f}, .002f, .155f*z);
-    } else {
-      /* Cargo pockets belong to the shorts, not the denim pants. */
-      t3_geometry *pocket = t3_box_geometry_new(0.13f, 0.09f, 0.03f, 1, 1, 1);
-      t3_mesh *pk = mesh(M.limb[th], pocket, m.shorts);
-      pk->base.position = (t3_vec3){ 0.26f, -0.01f, (slim ? 0.175f : 0.2f) * z };
-      t3_geometry *flap = t3_box_geometry_new(0.135f, 0.025f, 0.034f, 1, 1, 1);
-      t3_mesh *fl = mesh(M.limb[th], flap, m.shorts);
-      fl->base.position = (t3_vec3){ 0.215f, -0.01f, (slim ? 0.177f : 0.202f) * z };
-      t3_object_set_rotation(&fl->base, 0, 0, 1.5707963f);
-      t3_release(pocket);
-      t3_release(flap);
-    }
-    /* hands; each shoe has its own ankle hinge at the end of its shin */
-    t3_object *hd = grip_hand_build(m.skin, z);
-    t3_object_add(M.limb[fa], hd);
-    t3_release(hd);
-    hd->position = (t3_vec3){ 0.3f, 0, 0.23f * z };
-    /* the shoe: its length along the foot (the shin's +y), its top toward the knee */
-    t3_object *sh = shoe_build(m.shoe, m.sole, m.tread, m.worn, m.lace);
-    if (slim) sh->scale = (t3_vec3){ 0.93f, 1, 0.9f };
-    M.foot[side] = limb_group(M.root);
-    t3_object_add(M.foot[side], sh);
-    t3_release(sh);
-    /* Shoe collar at local (-.03, .094) meets the hinge at the shin tip. */
-    sh->position = (t3_vec3){ 0.03f, -0.094f, 0 };
-  }
-  /* the head; the cap is its own piece (it flies off in a crash) */
-  t3_object *head = t3_group_new();
-  t3_object_add(M.root, head);
-  t3_release(head);
-  M.limb[RAG_HEAD] = head;
-  t3_geometry *face = t3_sphere_geometry_new(0.11f, 20, 14);
-  t3_mesh *fm = mesh(head, face, m.skin);
-  fm->base.position = (t3_vec3){ 0.01f, -0.015f, 0 };
-  t3_geometry *neck = t3_cylinder_geometry_new(0.043f, 0.052f, 1, 12, 1, false);
-  t3_mesh *nm_neck = mesh(M.root, neck, m.skin);
-  M.neck = &nm_neck->base;
-  t3_release(neck);
-  t3_material *hair = t3_mesh_standard_material_new(0xffffff);
-  hair->color = lin(0.012f, 0.012f, 0.015f);
-  hair->roughness = 0.95f;
-  t3_geometry *scalp = t3_sphere_geometry_new_ex(jeans ? 0.122f : bare_hair ? 0.114f : 0.113f, 24, 12, 0, 6.2831853f, 0, bare_hair ? 0.9f : 1.48f);
-  t3_mesh *hm = mesh(head, scalp, hair);
-  hm->base.position = fm->base.position;
-  if (bare_hair) {
-    t3_geometry *backing = t3_sphere_geometry_new_ex(jeans ? 0.122f : 0.114f, 20, 12, -1.45f, 2.9f, 0.85f, 1.3f);
-    t3_mesh *bm = mesh(head, backing, hair);
-    bm->base.position = fm->base.position;
-    t3_release(backing);
-    t3_geometry *cards = medium_hair_cards(jeans);
-    mesh(head, cards, hair);
-    t3_release(cards);
-  }
-  t3_release(scalp);
-  t3_release(hair);
-  /* a short, neat chin beard: dark brown, a few mm proud of the chin, a
-   * slight sheen */
-  if (!slim && !jeans) {
-  t3_material *beard = t3_mesh_physical_material_new(0xffffff);
-  beard->color = lin(0.09f, 0.06f, 0.045f);
-  beard->roughness = 0.75f;
-  beard->sheen = 0.8f;
-  beard->sheen_color = lin(0.35f, 0.27f, 0.2f);
-  beard->sheen_roughness = 0.5f;
-  t3_geometry *chin = t3_sphere_geometry_new(0.05f, 14, 10);
-  t3_mesh *bd = mesh(head, chin, beard);
-  bd->base.position = (t3_vec3){ 0.075f, -0.09f, 0 };
-  bd->base.scale = (t3_vec3){ 0.62f, 0.72f, 0.95f };
-  t3_object_set_rotation(&bd->base, 0, 0, 0.5f);
-  t3_release(chin);
-  t3_release(beard);
-  }
-  t3_geometry *ear = t3_sphere_geometry_new(0.025f, 8, 6);
-  for (int sd2 = -1; sd2 <= 1; sd2 += 2) {
-    t3_mesh *e = mesh(head, ear, m.skin);
-    e->base.position = (t3_vec3){ -0.01f, -0.01f, 0.105f * sd2 };
-  }
-  /* a black baseball cap worn BACKWARDS: a structured six-panel crown with
-   * seams and a top button snug on the head, the curved brim over the nape
-   * (head-local -x; the face looks along +x), the snapback strap and its
-   * opening above the forehead; no logo */
-  if (!bare_hair) {
-  M.cap = t3_group_new();
-  t3_object_add(M.root, M.cap);
-  t3_release(M.cap);
-  t3_material *under = t3_mesh_physical_material_new(0xffffff);
-  under->color = lin(0.03f, 0.03f, 0.035f);
-  under->roughness = 0.9f;
-  /* front-faced (a back-faced physical state is not in three.c's table): it reads from below anyway */
-  t3_geometry *crown = t3_sphere_geometry_new_ex(0.118f, 24, 12, 0, 6.2831853f, 0, 1.57f);
-  t3_mesh *cr = mesh(M.cap, crown, m.cap);
-  cr->base.position = (t3_vec3){ 0, -0.02f, 0 };
-  cr->base.scale = (t3_vec3){ 1.04f, 0.9f, 1 };
-  /* panel seams: three half-circles over the crown, 60 degrees apart */
-  t3_geometry *seam = t3_torus_geometry_new(0.119f, 0.0025f, 4, 24, 3.1415927f);
-  for (int k = 0; k < 3; k++) {
-    t3_mesh *sm = mesh(M.cap, seam, under);
-    sm->base.position = cr->base.position;
-    sm->base.scale = (t3_vec3){ 1.04f, 0.9f, 1 };
-    t3_object_set_rotation(&sm->base, 0, k * 1.0471976f, 0);
-  }
-  t3_geometry *brim=cap_bill();
-  mesh(M.cap,brim,m.cap);
-  /* the snapback band and its opening, over the forehead */
-  t3_geometry *band = t3_torus_geometry_new(0.045f, 0.006f, 4, 16, 3.1415927f);
-  t3_mesh *bn = mesh(M.cap, band, under);
-  bn->base.position = (t3_vec3){ 0.105f, -0.03f, 0 };
-  t3_object_set_rotation(&bn->base, 0, 1.5707963f, 0);
-  t3_geometry *button = t3_sphere_geometry_new(0.012f, 8, 6);
-  t3_mesh *bt = mesh(M.cap, button, m.cap);
-  bt->base.position = (t3_vec3){ 0.0f, 0.087f, 0 };
-  t3_release(seam);
-  t3_release(band);
-  t3_release(under);
-  t3_release(ear);
-  t3_release(crown);
-  t3_release(brim);
-  t3_release(button);
-  }
+  /* All three riders share the same bones, driven by the pose every frame: the limbs (each runs along its +x), the
+   * feet (ankle hinges: the shoes turn independently of the shins) and, for the first rider, the cap (its own piece: it
+   * flies off in a crash). The figure itself is the rider's file, skinned to them in skin_build. */
+  for (int i = 0; i < RAG_COUNT; i++) M.limb[i] = limb_group(M.root);
+  for (int side = 0; side < 2; side++) M.foot[side] = limb_group(M.root);
+  if (!bare_hair) M.cap = limb_group(M.root);
+  char file[32];
+  snprintf(file, sizeof file, "riders/r%d.rider", jeans ? 2 : slim ? 1 : 0);
+  rider_bytes = cw_asset_load(file, &rider_size);
+  if (!rider_bytes) cw_error("bikemesa: no %s", file);
+  rider_mats[RM_SKIN] = m.skin, rider_mats[RM_SHIRT] = m.shirt, rider_mats[RM_BOTTOMS] = m.shorts, rider_mats[RM_GEAR] = m.gear, rider_mats[RM_HAIR] = m.hair, rider_mats[RM_HAIRCARD] = m.haircard;
 
   skin_build();
+  free(rider_bytes);
+  rider_bytes = NULL;
   char nm[16];
   snprintf(nm, sizeof nm, rider_ix ? "Bike%d" : "Bike", rider_ix + 1);
   M.node = cw_node_new("Node3D", nm);
@@ -1209,7 +1030,6 @@ void models_build_rider(cw_node parent, int idx) {
   t3_release(M.root);
   t3_release(cyl);
   t3_release(spokes);
-  t3_release(face);
   free_mats(&m);
 }
 
@@ -1229,21 +1049,6 @@ static t3_vec3 neck_rot(t3_quat q, t3_vec3 v) {
                     v.y + q.w * t.y + q.z * t.x - q.x * t.z,
                     v.z + q.w * t.z + q.x * t.y - q.y * t.x };
 }
-static void neck_between(t3_vec3 a, t3_vec3 b) {
-  if (!M.neck) return;
-  t3_vec3 d = { b.x - a.x, b.y - a.y, b.z - a.z };
-  float len = sqrtf(d.x * d.x + d.y * d.y + d.z * d.z);
-  if (len < 0.001f) len = 0.001f;
-  t3_vec3 u = { d.x / len, d.y / len, d.z / len };
-  t3_quat q = { u.z, 0, -u.x, 1 + u.y };
-  float qlen = sqrtf(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
-  if (qlen < 0.001f) q = (t3_quat){ 1, 0, 0, 0 };
-  else q = (t3_quat){ q.x / qlen, q.y / qlen, q.z / qlen, q.w / qlen };
-  M.neck->position = (t3_vec3){ (a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f };
-  M.neck->scale = (t3_vec3){ 1, len + 0.04f, 1 };
-  t3_object_set_quaternion(M.neck, q);
-}
-
 void models_sync(const bike_pose *p) { models_sync_rider(0, p, p->z); }
 
 void models_chocolate(int rider) { MS[CW_CLAMP(rider,0,MAX_RIDERS-1)].chocolate_pending=true; }
@@ -1428,11 +1233,6 @@ static void models_sync_rider_(const bike_pose *p, float z) {
       t3_object_set_quaternion(M.foot[side], t3_quat_multiply(leg.q,
         t3_quat_from_axis_angle((t3_vec3){ 0, 0, 1 }, 1.5707963f)));
     }
-    t3_vec3 ta = neck_rot(p->limb3[RAG_TORSO].q, (t3_vec3){ 0.58f, 0, 0 });
-    t3_vec3 hb = neck_rot(p->limb3[RAG_HEAD].q, (t3_vec3){ -0.01f, -0.06f, 0 });
-    t3_vec3 a = p->limb3[RAG_TORSO].p, b = p->limb3[RAG_HEAD].p;
-    neck_between((t3_vec3){ a.x + ta.x, a.y + ta.y, a.z + ta.z },
-                 (t3_vec3){ b.x + hb.x, b.y + hb.y, b.z + hb.z });
     if (M.cap) put3(M.cap, p->cap3);
     return;
   }
@@ -1476,10 +1276,6 @@ static void models_sync_rider_(const bike_pose *p, float z) {
                                     leg.p.y + leg_length * leg.q.s }, p->frame.q });
     M.foot[side]->position.z = side ? -0.12f : 0.12f;
   }
-  cw_xform2 torso = p->limb[RAG_TORSO], head = p->limb[RAG_HEAD];
-  neck_between((t3_vec3){ torso.p.x + 0.58f * torso.q.c, torso.p.y + 0.58f * torso.q.s, 0 },
-               (t3_vec3){ head.p.x - 0.01f * head.q.c + 0.06f * head.q.s,
-                           head.p.y - 0.01f * head.q.s - 0.06f * head.q.c, 0 });
   if (M.cap) put(M.cap, p->cap);
   if(!person_only[(int)(Mc-MS)]) {dj_hands(p);penny_steer(p);}
 }

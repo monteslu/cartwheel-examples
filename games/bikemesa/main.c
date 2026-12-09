@@ -1149,6 +1149,17 @@ static void cmd_bike_pick(int argc, const char **argv, cw_reply *r) {
   }
   cw_reply_printf(r, "{\"model\":%d,\"color\":%d}", G.bike[0], G.color[0]);
 }
+/* rider_pick <0..2> [seat]: a seat (0 the default) takes a rider: on the pick screen its preview is built again on the
+ * next tick, anywhere else the next track loaded has it */
+static bool pending_preview;
+static void cmd_rider_pick(int argc, const char **argv, cw_reply *r) {
+  int seat = argc > 2 ? CW_CLAMP(atoi(argv[2]), 0, MAX_RIDERS - 1) : 0;
+  if (argc > 1) {
+    G.chr[seat] = CW_CLAMP(atoi(argv[1]), 0, RIDER_CHARACTER_COUNT - 1);
+    pending_preview = true;
+  }
+  cw_reply_printf(r, "{\"seat\":%d,\"rider\":%d}", seat, G.chr[seat]);
+}
 static void cmd_progress(int argc, const char **argv, cw_reply *r) {
   if (argc >= 3 && !strcmp(argv[1], "preset")) save_preset(atoi(argv[2]));
   save_fields();
@@ -1765,6 +1776,7 @@ static void init(void *u) {
   cw_debug_command("sw", "sw idle_wait <0|1>: 1 = a joined seat that never readies holds the start (control); sw still_grass <0|1>: 1 = no wind in the grass (control)", cmd_sw);
   cw_debug_command("bind", "bind <action> <bindings>: replace an action's bindings (binding text, as input.cfg writes it)", cmd_bind);
   cw_debug_command("bike_pick", "bike_pick <0..6> <0..7>: inspect a frame and paint", cmd_bike_pick);
+  cw_debug_command("rider_pick", "rider_pick <0..2> [seat]: a seat takes a rider (the pick screen shows it; else the next track loaded has it)", cmd_rider_pick);
   cw_debug_command("progress", "progress [show | preset <n>]: the save data", cmd_progress);
   cw_tree_add_hook(cw_scene_app_tree(), 2, 0, frame_hook, NULL);
   G.state_hash = CW_HASH32_INIT;
@@ -2416,6 +2428,10 @@ static void fixed(void *u, double dt) {
     if (q->banner_ticks > 0) q->banner_ticks--;
   }
   if (G.bump_ticks > 0) G.bump_ticks--;
+  if (pending_preview) {
+    pending_preview = false;
+    if (G.state == GS_CHARACTER) preview_load();
+  }
   if (pending_track >= 0) {
     if (LT.then_due) LT.then_due = false, track_loaded(); /* loaded by the request (track_load_now) */
     else if (!LT.hold_then) start_track_at(pending_track, pending_checkpoint);
