@@ -684,7 +684,7 @@ static void mud_node(cw_node n, geoset *gs, float repeat) {
 
 /* ── the callbacks ───────────────────────────────────────────────────────────────────────────────── */
 
-static void scenery(cw_node scene, const track *t, uint32_t seed);
+static bool scenery_step(cw_node scene, const track *t, uint32_t seed, int step);
 static void scenery_tick(const sim *s, int ticks);
 static void scenery_frame(float alpha, double time);
 
@@ -700,7 +700,8 @@ const map_def map_refinery = {
             .wall_top = { 0.9f, 0.85f, 0.75f }, .road_tex = TEX_ROAD_METAL, .wall_tex = TEX_WALL_HAZARD, .road_rough = 0.75f },
   .laps = 3,
   .par_lap = 60,
-  .scenery = scenery,
+  .scenery_step = scenery_step,
+  .scenery_steps = 3,
   .scenery_tick = scenery_tick,
   .scenery_frame = scenery_frame,
 };
@@ -2670,7 +2671,8 @@ static land_paint rf_pt(float x, float y, float z, float slope, void *ud) {
   if (n > 0.3f) return (land_paint){ RL_CRACKED, RL_EARTH, (int)(255 * (1 - sst(0.3f, 0.6f, n)) * 0.8f) };
   return (land_paint){ n < -0.3f ? RL_STONY : RL_EARTH, RL_SCREE, (int)(255 * sst(0.2f, 0.8f, m) * 0.5f) };
 }
-static void rf_land(cw_node root, const track *t) {
+/* the land in slices (the scenery's steps): its def and land_begin here, land_step in the steps after, then rf_land_end */
+static void rf_land_begin(const track *t) {
   float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
   for (int i = 0; i < t->n; i++) x0 = fminf(x0, t->s[i].p.x), x1 = fmaxf(x1, t->s[i].p.x), z0 = fminf(z0, t->s[i].p.z), z1 = fmaxf(z1, t->s[i].p.z);
   land_def d = land_defaults();
@@ -2682,7 +2684,10 @@ static void rf_land(cw_node root, const track *t) {
   for (int i = 0; i < 8; i++) d.names[i] = NM[i], d.uv[i] = UV[i];
   d.quality = getenv("RACER_TERQ") ? atoi(getenv("RACER_TERQ")) : NV > 1 ? 1 : -1;
   d.far = NV > 1 ? 600.0f : 1000.0f;
-  cw_node n = land_build(root, &d);
+  land_begin(&d);
+}
+static void rf_land_end(cw_node root) {
+  cw_node n = land_end(root);
   const uint32_t WASTE = (1u << RL_EARTH) | (1u << RL_STONY) | (1u << RL_SCREE) | (1u << RL_CRACKED);
   land_scatter(n, &(land_layer){ "Snag", "models/trees/snag.glb", 0.0002f, WASTE, 25, 0.8f, 1.3f, false, 0, 320.0f, 40, 70, false, false, 71 });
   land_scatter(n, &(land_layer){ "BoulderA", "models/rocks/boulder_a.glb", 0.0005f, WASTE, 40, 0.7f, 1.8f, true, 0.3f, 300.0f, 40, 80, false, false, 72 });
@@ -2691,7 +2696,13 @@ static void rf_land(cw_node root, const track *t) {
   land_stats_fields(n, "refinery");
 }
 
-static void scenery(cw_node scene, const track *t, uint32_t seed) {
+/* the scenery in three steps: up to the land (begun), the land a band of rows a slice, then the land's node and the rest */
+static bool LAND_ON;
+static void scenery_rest(cw_node scene, const track *t);
+static bool scenery_step(cw_node scene, const track *t, uint32_t seed, int step) {
+  if (step == 1) return !LAND_ON || land_step();
+  if (step == 2) scenery_rest(scene, t);
+  if (step != 0) return true;
   memset(&R, 0, sizeof R);
   R.t = t, R.scene = scene, R.seed = seed;
   NV = game_planned_views();
@@ -2750,15 +2761,21 @@ static void scenery(cw_node scene, const track *t, uint32_t seed) {
   go.lumpy = 0.55f; /* blotches of soot and dust, so the cracked mud does not read as one tiled floor */
   go.seed = 9;
   RG = go;
-  if (!getenv("RACER_CARTOON")) {
+  LAND_ON = !getenv("RACER_CARTOON");
+  if (LAND_ON) {
     ground_bind(t, &RG);
-    rf_land(R.root, t); /* (the realistic waste ground: land.h) */
+    rf_land_begin(t); /* (the realistic waste ground: land.h) */
   } else if (!off("ground")) {
     cw_node gn = ground_plane(R.root, t, &go);
     static geoset gs;
     gs.n = 0;
     if (!off("warp")) mud_node(gn, &gs, go.tex_repeat);
   }
+  return true;
+}
+
+static void scenery_rest(cw_node scene, const track *t) {
+  if (LAND_ON) rf_land_end(R.root);
   restyle_tunnels(scene);
 
   dress_style st = dress_defaults();

@@ -971,7 +971,8 @@ static land_paint land_pt(float x, float y, float z, float slope, void *ud) {
   int base = n > 0.25f ? JL_GRASS : m > 0 ? JL_LITTER : JL_SOIL;
   return (land_paint){ base, JL_MOSS, (int)(255 * sstep(0.0f, 0.6f, fabsf(m)) * 0.6f) };
 }
-static void build_land(cw_node scene, const track *t) {
+/* the land in slices (the scenery's steps): its def and land_begin here, land_step in the steps after, then build_land_end */
+static void build_land_begin(const track *t) {
   float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
   for (int i = 0; i < t->n; i++) x0 = fminf(x0, t->s[i].p.x), x1 = fmaxf(x1, t->s[i].p.x), z0 = fminf(z0, t->s[i].p.z), z1 = fmaxf(z1, t->s[i].p.z);
   land_def d = land_defaults();
@@ -984,7 +985,11 @@ static void build_land(cw_node scene, const track *t) {
   bool split = NV > 1;
   d.quality = getenv("RACER_TERQ") ? atoi(getenv("RACER_TERQ")) : split ? 1 : -1;
   d.far = split ? 500.0f : 900.0f;
-  LAND = land_build(scene, &d);
+  land_begin(&d);
+}
+static void build_land_end(cw_node scene) {
+  bool split = NV > 1;
+  LAND = land_end(scene);
   const uint32_t FLOOR = (1u << JL_SOIL) | (1u << JL_LITTER) | (1u << JL_MOSS) | (1u << JL_GRASS) | (1u << JL_WET);
   /* (a jungle hides its far trees behind its near ones: canopy to 220 m and mid-storey to 140 cost 13 ms less than to
    * 420 and 280) */
@@ -2647,8 +2652,13 @@ static void ambient_fx(cw_node scene, const track *t) {
   }
 }
 
-static void scenery(cw_node scene, const track *t, uint32_t seed) {
+/* the scenery in three steps: up to the land (begun), the land a band of rows a slice, then the land's node and the rest */
+static void scenery_rest(cw_node scene, const track *t);
+static bool scenery_step(cw_node scene, const track *t, uint32_t seed, int step) {
   (void)seed;
+  if (step == 1) return !REAL || land_step();
+  if (step == 2) scenery_rest(scene, t);
+  if (step != 0) return true;
   T = t;
   NV = game_planned_views();
   R.s = 7;
@@ -2687,8 +2697,13 @@ static void scenery(cw_node scene, const track *t, uint32_t seed) {
   G.road_drop = 0.2f;
   G.darken_edge = 0.25f;
   REAL = !getenv("RACER_CARTOON");
-  if (REAL) ground_bind(t, &G), build_land(scene, t); /* (G stays: the set pieces ask it for the ground's height, the land's own function) */
+  if (REAL) ground_bind(t, &G), build_land_begin(t); /* (G stays: the set pieces ask it for the ground's height, the land's own function) */
   else if (!off("ground")) ground_plane(scene, t, &G);
+  return true;
+}
+
+static void scenery_rest(cw_node scene, const track *t) {
+  if (REAL) build_land_end(scene);
   dec_begin();
   if (!off("jungle") && !REAL) build_jungle(scene, t);
   if (!off("viaduct")) build_viaduct(scene, t);
@@ -2784,7 +2799,8 @@ const map_def map_temple = {
   .laps = 3,
   .par_lap = 60,
 #ifndef MAPFILE
-  .scenery = scenery,
+  .scenery_step = scenery_step,
+  .scenery_steps = 3,
   .scenery_frame = scenery_frame,
 #endif
 };

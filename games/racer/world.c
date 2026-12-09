@@ -76,7 +76,14 @@ const track *world_track(void) { return W.sim && W.map && !W.map->arena ? W.sim-
 float world_settle_progress(void) { return world_ready() ? 1.0f : W.clean_frames < 4 ? 0.0f : geomclean_progress(); }
 bool world_ready(void) { return !W.sim || !W.map || W.map->arena || W.cleaned || getenv("RACER_NOCLEAN"); }
 
+/* the scenery being built: its map's next step */
+static struct {
+  const map_def *map;
+  int step;
+} SC;
+
 void world_reset(void) {
+  SC.map = NULL;
   props_reset();
   kartgfx_reset();
   if (W.built) track_geo_free(&W.geo);
@@ -235,9 +242,26 @@ void world_build_road(cw_node scene, const sim *s, const map_def *map) {
   kartgfx_build(W.root, s);
 }
 
+float world_scenery_progress(void) { return SC.map && SC.map->scenery_steps ? (float)SC.step / (float)SC.map->scenery_steps : 0.0f; }
+
 void world_build_scenery(cw_node scene, const sim *s, const map_def *map) {
-  ground_forget(); /* the last map's ground must not stand in for this one's */
-  if (map->scenery) map->scenery(scene, s->track, 1234);
+  while (!world_build_scenery_step(scene, s, map)) {}
+}
+
+bool world_build_scenery_step(cw_node scene, const sim *s, const map_def *map) {
+  if (SC.map != map) {
+    SC.map = map, SC.step = 0;
+    ground_forget(); /* the last map's ground must not stand in for this one's */
+  }
+  if (map->scenery_step) {
+    while (SC.step < map->scenery_steps) {
+      bool done;
+      done = map->scenery_step(scene, s->track, 1234, SC.step);
+      if (!done) return false;
+      if (++SC.step < map->scenery_steps && load_slice_over()) return false;
+    }
+  } else if (map->scenery) map->scenery(scene, s->track, 1234);
+  SC.map = NULL;
   /* three or four views: the height fog keeps its haze but not its volumetric light shafts (a froxel grid per view) */
   if (game_planned_views() > 2) {
     cw_node fog = cw_node_get(scene, "Fog");
@@ -257,6 +281,7 @@ void world_build_scenery(cw_node scene, const sim *s, const map_def *map) {
     const char *hide = getenv("RACER_HIDE");
     if (hide || getenv("RACER_LIST")) dev_walk(scene, 0, hide);
   }
+  return true;
 }
 
 void world_tick(const sim *s) { kartgfx_tick(s); }

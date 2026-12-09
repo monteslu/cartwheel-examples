@@ -172,7 +172,34 @@ void audio_set_volume(int bus, float v) {
 
 /* ── init ───────────────────────────────────────────────────────────── */
 
+static bool audio_init_buses(void);
+static void audio_init_fields(void);
 void audio_init(void) {
+  if (!audio_init_buses()) return;
+  announcer_init(CW_AUDIO_MASTER);
+  audio_init_fields();
+}
+
+static int load_snd;
+float audio_load_share(void) { return !A.on ? 1.0f : 0.5f * (float)load_snd / (float)S_N + 0.5f * announcer_load_share(); }
+bool audio_load_step(void) {
+  if (!A.on) return true;
+  if (load_snd < S_N) {
+    for (int n = 0; load_snd < S_N; load_snd++, n++) {
+      if (n && load_slice_over()) return false;
+      int i = load_snd;
+      bool loop = strstr(SND[i].file, ".wav") != NULL;
+      A.res[i] = cw_res_load(SND[i].file, 0);
+      A.snd[i] = cw_res_audio_sound(A.res[i], &(cw_sound_desc){ .mode = CW_SOUND_SAMPLE, .max_voices = SND[i].max_voices, .priority = SND[i].priority, .bus = A.bus[SND[i].bus] });
+      if (CW_HANDLE_IS_NULL(A.snd[i])) cw_warn("racer audio: %s did not load%s", SND[i].file, loop ? " (a loop)" : "");
+    }
+    if (load_slice_over()) return false;
+  }
+  return announcer_load_step();
+}
+
+/* the buses and their effects; false when there is no audio (nothing more to do) */
+static bool audio_init_buses(void) {
   if (!A.user_set) A.user[0] = A.user[1] = 1.0f;
   A.mus.track = -1;
   A.mus.pitch = A.mus.pitch_t = 1.0f;
@@ -180,7 +207,7 @@ void audio_init(void) {
   A.d_music_track = -1;
   A.wav_path = getenv("RACER_AUDIO_WAV");
   A.on = getenv("RACER_NO_AUDIO") == NULL && cw_audio_init(&(cw_audio_desc){ .max_voices = 64, .command_capacity = 8192, .offline = A.wav_path != NULL });
-  if (!A.on) return;
+  if (!A.on) return false;
   static const char *const NAMES[B_COUNT] = { "music", "tunnel", "sfx", "engines", "ambience", "ui" };
   for (int i = 0; i < B_COUNT; i++) A.bus[i] = cw_bus_create(NAMES[i], CW_AUDIO_MASTER);
   /* the tunnel's echo: a small hard room (concrete), only wet, fed by sends while a view is in a tunnel */
@@ -192,13 +219,11 @@ void audio_init(void) {
   cw_bus_add_fx(CW_AUDIO_MASTER, &(cw_fx_desc){ .type = CW_FX_COMPRESSOR, .compressor = { .threshold_db = -14, .ratio = 2.5f, .attack_s = 0.01f, .release_s = 0.25f, .makeup_db = 2.0f } });
   cw_bus_add_fx(CW_AUDIO_MASTER, &(cw_fx_desc){ .type = CW_FX_LIMITER, .limiter = { -1.0f, 0.12f } });
   cw_audio_set_speed_of_sound(343.0f);
-  for (int i = 0; i < S_N; i++) {
-    bool loop = strstr(SND[i].file, ".wav") != NULL;
-    A.res[i] = cw_res_load(SND[i].file, 0);
-    A.snd[i] = cw_res_audio_sound(A.res[i], &(cw_sound_desc){ .mode = CW_SOUND_SAMPLE, .max_voices = SND[i].max_voices, .priority = SND[i].priority, .bus = A.bus[SND[i].bus] });
-    if (CW_HANDLE_IS_NULL(A.snd[i])) cw_warn("racer audio: %s did not load%s", SND[i].file, loop ? " (a loop)" : "");
-  }
-  announcer_init(CW_AUDIO_MASTER);
+  return true;
+}
+
+/* after the sounds and the announcer */
+static void audio_init_fields(void) {
   announcer_set_volume(A.user[1]);
   apply_volumes();
   cw_debug_i32("snd.eng_voices", &A.d_eng_voices);

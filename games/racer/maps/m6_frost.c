@@ -527,11 +527,26 @@ static uint8_t q8(float x) { return (uint8_t)(cw_clampf(x, 0, 1) * 255.0f + 0.5f
  * round every 8 L metres. At L 1 its features (the photograph's 4 m repeat, the ruts' wobble) passed the camera nine and
  * a half times a second at racing speed, a regular flicker at the bottom of the view (the flash sweep's racer-frost
  * run, 94 s); at L 3 it is every 24 m. sw road_tile 0: L 1, as before */
-static void make_snow_road(t3_texture **map, t3_texture **nrm, t3_texture **rgh, int L) {
+/* made a few rows a call under the loading screen (snow_road_rows, true once every row is made; the scenery's steps),
+ * then snow_road_finish makes the textures */
+static struct {
+  int L, y, ny;
+  uint8_t *a, *n, *r;
+  float *ht;
+} SR;
+static bool snow_road_rows(int L) {
   const int W = 1024, H = 512 * L;
-  uint8_t *a = malloc((size_t)W * H * 4), *n = malloc((size_t)W * H * 4), *r = malloc((size_t)W * H * 4);
-  float *ht = malloc(sizeof(float) * (size_t)W * H);
-  for (int y = 0; y < H; y++)
+  if (!SR.a || SR.L != L) {
+    free(SR.a), free(SR.n), free(SR.r), free(SR.ht);
+    SR = (typeof(SR)){ .L = L };
+    SR.a = malloc((size_t)W * H * 4), SR.n = malloc((size_t)W * H * 4), SR.r = malloc((size_t)W * H * 4);
+    SR.ht = malloc(sizeof(float) * (size_t)W * H);
+  }
+  uint8_t *a = SR.a, *n = SR.n, *r = SR.r;
+  float *ht = SR.ht;
+  for (int c = 0; SR.y < H; c++, SR.y++) {
+    if (c && load_slice_over()) return false;
+    const int y = SR.y;
     for (int x = 0; x < W; x++) {
       float u = ((float)x + 0.5f) / W, v = ((float)y + 0.5f) / H;
       float drift = fwrap(u, v, 3, 2 * L, 4, 5);
@@ -571,13 +586,24 @@ static void make_snow_road(t3_texture **map, t3_texture **nrm, t3_texture **rgh,
       r[i] = r[i + 1] = r[i + 2] = q8(rough), r[i + 3] = 255;
       ht[y * W + x] = h;
     }
-  for (int y = 0; y < H; y++)
+  }
+  for (int c = 0; SR.ny < H; c++, SR.ny++) {
+    if (c && load_slice_over()) return false;
+    const int y = SR.ny;
     for (int x = 0; x < W; x++) {
       float hx = ht[y * W + (x + 1) % W] - ht[y * W + (x + W - 1) % W], hy = ht[((y + 1) % H) * W + x] - ht[((y + H - 1) % H) * W + x];
       float nx = -hx * 14.0f, ny = -hy * 14.0f, l = sqrtf(nx * nx + ny * ny + 1);
       size_t i = ((size_t)y * W + x) * 4;
       n[i] = q8(nx / l * 0.5f + 0.5f), n[i + 1] = q8(ny / l * 0.5f + 0.5f), n[i + 2] = q8(1 / l * 0.5f + 0.5f), n[i + 3] = 255;
     }
+  }
+  return true;
+}
+static void snow_road_finish(t3_texture **map, t3_texture **nrm, t3_texture **rgh, int L) {
+  const int W = 1024, H = 512 * L;
+  uint8_t *a = SR.a, *n = SR.n, *r = SR.r;
+  float *ht = SR.ht;
+  SR = (typeof(SR)){ 0 };
   t3_texture **out[3] = { map, nrm, rgh };
   uint8_t *src[3] = { a, n, r };
   if (getenv("FROST_DUMP")) {
@@ -605,6 +631,10 @@ static void make_snow_road(t3_texture **map, t3_texture **nrm, t3_texture **rgh,
   }
   free(a), free(n), free(r), free(ht);
 }
+static void make_snow_road(t3_texture **map, t3_texture **nrm, t3_texture **rgh, int L) {
+  while (!snow_road_rows(L)) {}
+  snow_road_finish(map, nrm, rgh, L);
+}
 
 /* The world builder gives every road surface one stock material per chunk. Packed snow is the dirt road's
  * ruts and ridges lit blue-white, ice is the glossy road with a clear coat, and the cave lining and its lamp
@@ -620,6 +650,22 @@ static t3_mesh *chunk_mesh(cw_node world, int i, int kind) {
   return c->type == T3_MESH ? (t3_mesh *)c : NULL;
 }
 
+/* the packed-snow road's maps, made once (by road_tile) */
+static t3_texture *SNOW_SM[2], *SNOW_SN[2], *SNOW_SR[2];
+/* restyle_world's packed snow made ahead, a few rows a call (true once made or not wanted): only when a dirt road
+ * chunk will take it, as restyle_world would make it */
+static bool snow_road_warm(void) {
+  const track_geo *geo = world_geo();
+  int q = road_tile ? 1 : 0;
+  if (!geo || SNOW_SM[q]) return true;
+  bool want = false;
+  for (int i = 0; i < geo->n && !want; i++) want = geo->c[i].kind == TM_ROAD && geo->c[i].surf == SURF_DIRT;
+  if (!want) return true;
+  if (!snow_road_rows(q ? 3 : 1)) return false;
+  snow_road_finish(&SNOW_SM[q], &SNOW_SN[q], &SNOW_SR[q], q ? 3 : 1);
+  return true;
+}
+
 static void restyle_world(cw_node scene) {
   cw_node world = cw_node_get(scene, "World");
   const track_geo *geo = world_geo();
@@ -633,9 +679,9 @@ static void restyle_world(cw_node scene) {
     case TM_ROAD:
       if (c->surf == SURF_DIRT) {
         /* packed snow: the snow texture, a little blue, firm under the wheels */
-        static t3_texture *sm[2], *sn[2], *sr[2];
         int q = road_tile ? 1 : 0;
-        if (!sm[q]) make_snow_road(&sm[q], &sn[q], &sr[q], q ? 3 : 1);
+        if (!SNOW_SM[q]) make_snow_road(&SNOW_SM[q], &SNOW_SN[q], &SNOW_SR[q], q ? 3 : 1);
+        t3_texture **sm = SNOW_SM, **sn = SNOW_SN, **sr = SNOW_SR;
         t3_material_set_texture(m, T3_MAP, sm[q]);
         t3_material_set_texture(m, T3_NORMAL_MAP, sn[q]);
         t3_material_set_texture(m, T3_ROUGHNESS_MAP, sr[q]);
@@ -1523,7 +1569,8 @@ static land_paint land_pt(float x, float y, float z, float slope, void *ud) {
   int base = n > 0.15f ? FL_DRIFT : FL_SNOW;
   return (land_paint){ base, FL_FIELD, (int)(255 * cw_smoothstep(0.0f, 0.6f, m) * 0.7f) };
 }
-static void build_land(cw_node root, const track *t) {
+/* the land in slices (the scenery's steps): its def and land_begin here, land_step in the steps after, then build_land_end */
+static void build_land_begin(const track *t) {
   float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
   for (int i = 0; i < t->n; i++) x0 = fminf(x0, t->s[i].p.x), x1 = fmaxf(x1, t->s[i].p.x), z0 = fminf(z0, t->s[i].p.z), z1 = fmaxf(z1, t->s[i].p.z);
   land_def d = land_defaults();
@@ -1536,7 +1583,11 @@ static void build_land(cw_node root, const track *t) {
   bool split = game_planned_views() > 1;
   d.quality = getenv("RACER_TERQ") ? atoi(getenv("RACER_TERQ")) : split ? 1 : -1;
   d.far = split ? 600.0f : 1000.0f;
-  LAND = land_build(root, &d);
+  land_begin(&d);
+}
+static void build_land_end(cw_node root) {
+  bool split = game_planned_views() > 1;
+  LAND = land_end(root);
   float tr = split ? 260.0f : 480.0f;
   const uint32_t SNOWY = (1u << FL_SNOW) | (1u << FL_DRIFT) | (1u << FL_FIELD);
   /* (firs are the dearest layer: alpha-tested needles in dense stands; at 0.003 out to 480 m they cost 7.7 ms) */
@@ -2864,9 +2915,17 @@ static void build_ledges(cw_node root, const track *t) {
 }
 
 static cw_node FROST_SUN; /* the moon (the scene's Sun) */
-static void frost_scenery(cw_node scene, const track *t, uint32_t seed) {
-  THIN = game_planned_views() > 1 ? 0.5f : 1.0f;
+/* the scenery in four steps: up to the land (begun), the land a band of rows a slice, the packed snow's maps a few rows
+ * a slice, then the land's node and the rest */
+static cw_node FROOT;
+static void frost_scenery_rest(cw_node scene, const track *t);
+static bool frost_scenery_step(cw_node scene, const track *t, uint32_t seed, int step) {
   (void)seed;
+  if (step == 1) return !REAL || land_step();
+  if (step == 2) return snow_road_warm();
+  if (step == 3) frost_scenery_rest(scene, t);
+  if (step != 0) return true;
+  THIN = game_planned_views() > 1 ? 0.5f : 1.0f;
   memset(&F, 0, sizeof F);
   memset(&SKY, 0, sizeof SKY);
   free(FL.base);
@@ -2932,9 +2991,10 @@ static void frost_scenery(cw_node scene, const track *t, uint32_t seed) {
   F.g.darken_edge = 0.12f;
   F.g.lumpy = 0.22f;
   F.g.rough = 0.8f;
+  FROOT = root;
   if (REAL) {
     ground_bind(t, &F.g);
-    build_land(root, t);
+    build_land_begin(t);
   }
   else {
     cw_node gn = ground_plane(root, t, &F.g);
@@ -2943,6 +3003,12 @@ static void frost_scenery(cw_node scene, const track *t, uint32_t seed) {
     if (!skip("warp")) rework_node(gn, &gs, F.g.tex_repeat);
   }
 
+  return true;
+}
+
+static void frost_scenery_rest(cw_node scene, const track *t) {
+  cw_node root = FROOT;
+  if (REAL) build_land_end(root);
   /* the sky */
   build_aurora(root);
   {
@@ -3090,6 +3156,7 @@ const map_def map_frost = {
             .wall_top = { 0.92f, 0.96f, 1.0f }, .road_tex = TEX_ROAD_DIRT, .wall_tex = TEX_WALL_ICE, .road_rough = 0.75f },
   .laps = 3,
   .par_lap = 60,
-  .scenery = frost_scenery,
+  .scenery_step = frost_scenery_step,
+  .scenery_steps = 4,
   .scenery_frame = frost_frame,
 };

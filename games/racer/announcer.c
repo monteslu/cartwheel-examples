@@ -107,6 +107,10 @@ static void logf_(const char *what, int line, int var, const char *extra) {
 
 static void rule(int line, int prio, float ttl_s, float cool_s) { RULE[line] = (vrule){ prio, (int)(ttl_s * TICK_HZ), (int)(cool_s * TICK_HZ) }; }
 
+/* The bus, the rules and the switches; the lines load after, a few a call (announcer_load_step, the warm-up's), each
+ * resource in the order it always had. */
+static int load_line;
+static void announcer_init_end(void);
 void announcer_init(int parent) {
   N.bus = cw_bus_create("voice", parent);
   N.vol = 1.0f;
@@ -137,7 +141,16 @@ void announcer_init(int parent) {
   rule(VL_FLAG_SAVED, P_POS, 1.5f, 8), rule(VL_TEAM_WIN, P_FINISH, 4, 0);
   rule(VL_KING, P_BIG, 1.5f, 10), rule(VL_HILL_MOVING, P_ALERT, 2, 0), rule(VL_CONTESTED, P_POS, 1, 15);
   rule(VL_BOMB_HIT, P_BIG, 1.2f, 10), rule(VL_BOOMERANG_HIT, P_BIG, 1.2f, 10);
-  for (int i = 0; i < VL_N; i++) {
+  load_line = 0;
+  announcer_init_end();
+}
+
+float announcer_load_share(void) { return (float)load_line / (float)VL_N; }
+
+bool announcer_load_step(void) {
+  for (int n = 0; load_line < VL_N; load_line++, n++) {
+    if (n && load_slice_over()) return false;
+    int i = load_line;
     const voice_line *l = &VOICE_LINES[i];
     for (int v = 0; v < l->n; v++) {
       /* the countdown is decoded up front (it has to land on the beat); everything else streams from its Ogg (small in memory) */
@@ -149,6 +162,10 @@ void announcer_init(int parent) {
     }
     N.last_var[i] = -1;
   }
+  return true;
+}
+
+static void announcer_init_end(void) {
   const char *dv = getenv("RACER_VOICE");
   if (dv && !strcmp(dv, "0")) N.forced_off = true, N.user_on = false;
   if (dv && !strcmp(dv, "solo")) cw_bus_set_solo(N.bus, true);
@@ -169,6 +186,7 @@ void announcer_init(int parent) {
   N.init = true;
   announcer_set_volume(N.vol);
 }
+
 
 void announcer_shutdown(void) {
   if (N.log) fclose(N.log);

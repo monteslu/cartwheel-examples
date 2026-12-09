@@ -1277,7 +1277,14 @@ bool tex_warm(int kind) {
   return true;
 }
 
+uint32_t tex_used[2];
+float tex_warm_share(int kind) {
+  if (kind < 0 || kind >= TEX_KINDS || SETS[kind].map) return 1;
+  return (float)BLD[kind].row / (float)(INFO[kind].h + 1); /* (the bake is the last share) */
+}
+
 const tex_set *tex_get(int kind) {
+  if (kind >= 0 && kind < TEX_KINDS) tex_used[kind >> 5] |= 1u << (kind & 31);
   while (!tex_warm(kind)) {}
   return &SETS[kind];
 }

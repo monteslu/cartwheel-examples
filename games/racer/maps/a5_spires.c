@@ -322,10 +322,15 @@ static t3_texture *make_dome(void) {
 }
 
 /* the world: deep blue seas, green and ochre land, ice at the poles; and (a second texture) its clouds */
-static void make_world(t3_texture **albedo, t3_texture **clouds) {
-  enum { W = 1024, H = 512 };
-  static uint8_t a[W * H * 4], c[W * H * 4];
-  for (int j = 0; j < H; j++) {
+/* its texels a row at a time: space_sky_warm makes them ahead a few rows a call under the loading screen (a scenery's
+ * first step), make_world whatever rows are left */
+enum { WORLD_W = 1024, WORLD_H = 512 };
+static uint8_t WORLD_A[WORLD_W * WORLD_H * 4], WORLD_C[WORLD_W * WORLD_H * 4];
+static int world_row;
+static void world_rows(int j0, int j1) {
+  enum { W = WORLD_W, H = WORLD_H };
+  uint8_t *a = WORLD_A, *c = WORLD_C;
+  for (int j = j0; j < j1; j++) {
     float lat = ((float)j + 0.5f) / H * 3.14159f - 1.5708f;
     for (int i = 0; i < W; i++) {
       float lon = ((float)i + 0.5f) / W * 6.28318f;
@@ -352,8 +357,19 @@ static void make_world(t3_texture **albedo, t3_texture **clouds) {
       w[0] = w[1] = w[2] = 255, w[3] = byte_(ca * 0.9f);
     }
   }
-  *albedo = tex_from(W, H, a, true);
-  *clouds = tex_from(W, H, c, true);
+}
+bool space_sky_warm(void) {
+  for (int n = 0; world_row < WORLD_H; n++, world_row++) {
+    if (n && load_slice_over()) return false;
+    world_rows(world_row, world_row + 1);
+  }
+  return true;
+}
+static void make_world(t3_texture **albedo, t3_texture **clouds) {
+  world_rows(world_row, WORLD_H);
+  world_row = 0;
+  *albedo = tex_from(WORLD_W, WORLD_H, WORLD_A, true);
+  *clouds = tex_from(WORLD_W, WORLD_H, WORLD_C, true);
 }
 
 /* the galaxy: a spiral seen a little side-on, a hot gold core and two dusty golden arms wound round it, blue knots of
@@ -625,6 +641,14 @@ static void window(pmc *c, float x, float y, float z, float nx, float nz, float 
   pm_pop(b);
 }
 
+/* the scenery in two steps: the world's texels in the sky a few rows a slice, then the rest in one */
+static void spires_scenery(cw_node scene, const track *t, uint32_t seed);
+static bool spires_scenery_step(cw_node scene, const track *t, uint32_t seed, int step) {
+  if (step == 0) return space_sky_warm();
+  spires_scenery(scene, t, seed);
+  return true;
+}
+
 static void spires_scenery(cw_node scene, const track *t, uint32_t seed) {
   (void)t;
   const arena_rt *a = arena_current();
@@ -801,7 +825,8 @@ const map_def map_spires = {
             .wall_top = { 0.6f, 0.56f, 0.52f }, .road_tex = TEX_GROUND_ROCK, .wall_tex = TEX_WALL_STONE, .road_rough = 0.9f },
   .laps = 1,
   .par_lap = 180,
-  .scenery = spires_scenery,
+  .scenery_step = spires_scenery_step,
+  .scenery_steps = 2,
   .scenery_frame = spires_frame,
   .arena = &ARENA,
   .music = 8,

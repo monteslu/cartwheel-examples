@@ -45,7 +45,7 @@ typedef struct race_setup {
 void game_start_race(const race_setup *rs);
 /* the same a stage at a time (a loading screen draws between them): stage 0 first, then each stage it returns until
  * LOAD_STAGES (loaded) or -1 (failed) */
-enum { LOAD_STAGES = 4 };
+enum { LOAD_STAGES = 5 };
 int game_start_race_stage(const race_setup *rs, int stage);
 /* the same as a loading phase in play (cw_loading_begin): from the next frame a stage a frame under the loading screen,
  * then done() (NULL: nothing) */
@@ -72,6 +72,8 @@ void game_set_camera(int mode);
 
 /* ── provided by ui.c ───────────────────────────────────────────────── */
 void ui_init(void);
+bool ui_fonts_step(void);
+float ui_fonts_share(void); /* 0..1 of the glyphs made */ /* after ui_init, under the loading screen: the fonts' glyphs a few a call; true once all are made */
 void ui_fixed(void);                         /* every fixed tick, first */
 bool ui_race_runs(void);                     /* the sim steps this tick (a race is on and not paused) */
 void ui_race_over(void);                     /* main: the race has ended (everyone is done or the clock ran out) */

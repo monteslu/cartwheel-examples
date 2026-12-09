@@ -19,6 +19,14 @@
 #include "cartwheel/physics3d.h"
 #include "cartwheel/scene.h"
 #include "cartwheel/vehicle3d.h"
+
+/* Loading under the loading screen (main.c): each step of the warm-up or of a loading phase runs one slice of the
+ * load. A long build stops at its next boundary once load_slice_over() says the slice has run its time (about 20 ms)
+ * and goes on from there in the next call, so the screen keeps drawing; every boundary keeps the work in the order it
+ * always had, so what is built is the same however it is cut (a test's warm-up runs every slice in one frame). A loop
+ * makes one unit of progress before it asks, so a caller that loops to the end without slices still gets there. */
+void load_slice_begin(void);
+bool load_slice_over(void);
 #include "three.h"
 #include "track.h"
 
@@ -417,6 +425,11 @@ struct map_def {
   float par_lap;                     /* seconds of a decent lap (AI and HUD) */
   /* called once the scene and the track exist: builds the world around the road */
   void (*scenery)(cw_node scene, const track *t, uint32_t seed);
+  /* or the same in steps, for a loading screen that draws between them: scenery_step(scene, t, seed, i) for i = 0 ..
+   * scenery_steps - 1 in turn, each called again with the same i while it returns false (it stopped at a slice boundary:
+   * load_slice_over). Run one after another they build what one call would. */
+  bool (*scenery_step)(cw_node scene, const track *t, uint32_t seed, int step);
+  int scenery_steps;
   /* called each fixed tick and each frame for animated scenery (water, flames) */
   void (*scenery_tick)(const sim *s, int ticks);
   void (*scenery_frame)(float alpha, double time);

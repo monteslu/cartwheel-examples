@@ -215,9 +215,13 @@ static t3_texture *make_dome(void) {
 /* The world below: seas, land, ice caps and (a second texture) swirled clouds. City lights are points, not texels: see build_cities. */
 #define PL_W 1024
 #define PL_H 512
-static void make_planet(t3_texture **albedo, t3_texture **clouds) {
-  static uint8_t a[PL_W * PL_H * 4], c[PL_W * PL_H * 4];
-  for (int j = 0; j < PL_H; j++) {
+/* its texels a row at a time: planet_warm makes them ahead a few rows a call under the loading screen (the scenery's
+ * first step), make_planet whatever rows are left */
+static uint8_t PL_A[PL_W * PL_H * 4], PL_C[PL_W * PL_H * 4];
+static int planet_row;
+static void planet_rows(int j0, int j1) {
+  uint8_t *a = PL_A, *c = PL_C;
+  for (int j = j0; j < j1; j++) {
     float lat = ((float)j + 0.5f) / PL_H * 3.14159f - 1.5708f;
     for (int i = 0; i < PL_W; i++) {
       float lon = ((float)i + 0.5f) / PL_W * 6.28318f;
@@ -249,8 +253,19 @@ static void make_planet(t3_texture **albedo, t3_texture **clouds) {
       w[0] = w[1] = 255, w[2] = 255, w[3] = byte_(ca * 0.92f);
     }
   }
-  *albedo = tex_from(PL_W, PL_H, a, true, true);
-  *clouds = tex_from(PL_W, PL_H, c, true, true);
+}
+static bool planet_warm(void) {
+  for (int n = 0; planet_row < PL_H; n++, planet_row++) {
+    if (n && load_slice_over()) return false;
+    planet_rows(planet_row, planet_row + 1);
+  }
+  return true;
+}
+static void make_planet(t3_texture **albedo, t3_texture **clouds) {
+  planet_rows(planet_row, PL_H);
+  planet_row = 0;
+  *albedo = tex_from(PL_W, PL_H, PL_A, true, true);
+  *clouds = tex_from(PL_W, PL_H, PL_C, true, true);
 }
 
 /* The gas giant: horizontal bands that wobble, and a ring with gaps. */
@@ -2417,6 +2432,14 @@ static void build_spacewalk(cw_node root, const track *t) {
   pmc_finish(c, root, "Spacewalk", true, TEX_METAL);
 }
 
+/* the scenery in two steps: the planet's texels a few rows a slice, then the rest in one */
+static void orbit_scenery(cw_node scene, const track *t, uint32_t seed);
+static bool orbit_scenery_step(cw_node scene, const track *t, uint32_t seed, int step) {
+  if (step == 0) return planet_warm();
+  orbit_scenery(scene, t, seed);
+  return true;
+}
+
 static void orbit_scenery(cw_node scene, const track *t, uint32_t seed) {
   (void)seed;
   memset(&SKY, 0, sizeof SKY);
@@ -2555,6 +2578,7 @@ const map_def map_orbit = {
             .wall_emissive = true, .glow = { 0.1f, 0.85f, 1.0f } },
   .laps = 3,
   .par_lap = 60,
-  .scenery = orbit_scenery,
+  .scenery_step = orbit_scenery_step,
+  .scenery_steps = 2,
   .scenery_frame = orbit_frame,
 };

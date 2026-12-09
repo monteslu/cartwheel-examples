@@ -132,6 +132,14 @@ static const arena_def ARENA = {
   },
 };
 
+/* the scenery in two steps: the world's texels in the sky a few rows a slice, then the rest in one */
+static void spindle_scenery(cw_node scene, const track *t, uint32_t seed);
+static bool spindle_scenery_step(cw_node scene, const track *t, uint32_t seed, int step) {
+  if (step == 0) return space_sky_warm();
+  spindle_scenery(scene, t, seed);
+  return true;
+}
+
 static void spindle_scenery(cw_node scene, const track *t, uint32_t seed) {
   const arena_rt *a = arena_current();
   if (!a) return;
@@ -163,7 +171,8 @@ const map_def map_spindle = {
             .wall_top = { 0.8f, 0.82f, 0.86f }, .road_tex = TEX_ROAD_TECH, .wall_tex = TEX_WALL_TECH, .road_rough = 0.6f },
   .laps = 1,
   .par_lap = 240,
-  .scenery = spindle_scenery,
+  .scenery_step = spindle_scenery_step,
+  .scenery_steps = 2,
   .arena = &ARENA,
   .music = 7,
 };

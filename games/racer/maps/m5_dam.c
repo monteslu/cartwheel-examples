@@ -16,6 +16,7 @@
 #include "cartwheel/debug.h"
 #include "cartwheel/resource.h"
 #include "cartwheel/terrain.h"
+#include "cartwheel/jobs.h"
 #include "../game.h"
 #include "../props.h"
 
@@ -662,8 +663,91 @@ static cw_node scatter(cw_node terr, const char *name, const char *mesh, float d
   return s;
 }
 
-static void build_terrain(cw_node parent) {
+/* The terrain's samples (a million and a half: three and a half seconds on one thread) are made a band of rows a call
+ * on the job pool under the loading screen (terrain_rows, the scenery's steps), then build_terrain makes the node from
+ * them. Each sample is the value one loop on this thread gave it. */
+static struct {
+  float *h, *rg;
+  uint8_t *kd;
+  uint32_t *ctl;
+  int row, prow;
+} TS;
+static void terrain_height_rows(int begin, int end, int worker, void *ctx) {
+  (void)worker;
   const track *t = A.t;
+  const int sx = TER_NX + 1, j0 = *(const int *)ctx;
+  for (int j = j0 + begin; j < j0 + end; j++)
+    for (int i = 0; i < sx; i++) {
+      float x = TER_X0 + (float)i * TER_SP, z = TER_Z0 + (float)j * TER_SP;
+      int k = 0;
+      float y = dam_land(x, z, &k);
+      size_t o = (size_t)j * (size_t)sx + (size_t)i;
+      TS.h[o] = y, TS.kd[o] = (uint8_t)k;
+      float ry;
+      int idx;
+      TS.rg[o] = road_gap_idx(t, x, z, &ry, &idx);
+    }
+}
+static void terrain_paint_rows(int begin, int end, int worker, void *ctx) {
+  (void)worker;
+  const int sx = TER_NX + 1, sz = TER_NZ + 1, j0 = *(const int *)ctx;
+  const float *h = TS.h;
+  for (int j = j0 + begin; j < j0 + end; j++)
+    for (int i = 0; i < sx; i++) {
+      size_t o = (size_t)j * (size_t)sx + (size_t)i;
+      int i0 = i > 0 ? i - 1 : i, i1 = i < sx - 1 ? i + 1 : i, jm = j > 0 ? j - 1 : j, jp = j < sz - 1 ? j + 1 : j;
+      float gx = (h[(size_t)j * sx + i1] - h[(size_t)j * sx + i0]) / ((float)(i1 - i0) * TER_SP);
+      float gz = (h[(size_t)jp * sx + i] - h[(size_t)jm * sx + i]) / ((float)(jp - jm) * TER_SP);
+      TS.ctl[o] = land_paint(TER_X0 + (float)i * TER_SP, h[o], TER_Z0 + (float)j * TER_SP, sqrtf(gx * gx + gz * gz), TS.kd[o], TS.rg[o]);
+    }
+}
+static void terrain_begin(void) {
+  const size_t n = (size_t)(TER_NX + 1) * (size_t)(TER_NZ + 1);
+  TS = (typeof(TS)){ malloc(sizeof(float) * n), malloc(sizeof(float) * n), malloc(n), malloc(sizeof(uint32_t) * n), 0, 0 };
+  /* (the road's spatial index, the one thing the samples build lazily, built here before the workers start) */
+  float ry;
+  int idx, k;
+  (void)road_gap_idx(A.t, TER_X0, TER_Z0, &ry, &idx);
+  (void)dam_land(TER_X0, TER_Z0, &k);
+}
+/* true once every sample and its paint are made */
+static bool terrain_rows(void) {
+  enum { BAND = 16 };
+  const int sz = TER_NZ + 1;
+  for (int c = 0; TS.row < sz || TS.prow < sz; c++) {
+    if (c && load_slice_over()) return false;
+    if (TS.row < sz) {
+      int k = sz - TS.row < BAND ? sz - TS.row : BAND;
+      cw_parallel_for(k, 1, terrain_height_rows, &TS.row);
+      TS.row += k;
+    } else {
+      int k = sz - TS.prow < BAND ? sz - TS.prow : BAND;
+      cw_parallel_for(k, 1, terrain_paint_rows, &TS.prow);
+      TS.prow += k;
+    }
+  }
+  return true;
+}
+
+/* the scatter layers' models, loaded one a slice ahead of the terrain node (which loads each as it enters the tree)
+ * and held until it is built, so the node finds them loaded */
+static const char *const SCATTER_GLB[] = { "models/trees/pinyon.glb", "models/trees/juniper.glb", "models/trees/ponderosa.glb", "models/trees/ponderosa-2.glb", "models/trees/scruboak.glb", "models/trees/snag.glb", "models/rocks/boulder_a.glb", "models/rocks/boulder_b.glb", "models/rocks/boulder_c.glb", "models/rocks/boulders.glb", "models/rocks/outcrop.glb", "models/grass/dry.glb", "models/grass/green.glb", "models/grass/tall.glb" };
+enum { NGLB = sizeof SCATTER_GLB / sizeof SCATTER_GLB[0] };
+static cw_res GLB_HELD[NGLB];
+static int glb_next;
+static bool scatter_models_load(void) {
+  for (int n = 0; glb_next < NGLB; n++, glb_next++) {
+    if (n && load_slice_over()) return false;
+    GLB_HELD[glb_next] = cw_res_load(SCATTER_GLB[glb_next], CW_RES_GLTF);
+  }
+  return true;
+}
+static void scatter_models_release(void) {
+  for (int i = 0; i < glb_next; i++) cw_res_release(GLB_HELD[i]);
+  glb_next = 0;
+}
+
+static void build_terrain(cw_node parent) {
   /* the tunnel hill's rock still takes this material */
   t3_material *mat = phys((t3_color){ 1, 1, 1 }, 0.95f, 0);
   mat->vertex_colors = true;
@@ -672,22 +756,13 @@ static void build_terrain(cw_node parent) {
   TMAT = mat;
 
   const int sx = TER_NX + 1, sz = TER_NZ + 1;
-  float *h = malloc(sizeof(float) * (size_t)sx * (size_t)sz);
-  uint8_t *kd = malloc((size_t)sx * (size_t)sz);
-  float *rg = malloc(sizeof(float) * (size_t)sx * (size_t)sz);
+  while (!terrain_rows()) {}
+  float *h = TS.h, *rg = TS.rg;
+  uint8_t *kd = TS.kd;
+  uint32_t *ctl = TS.ctl;
+  TS = (typeof(TS)){ 0 };
   float lo = 1e9f, hi = -1e9f;
-  for (int j = 0; j < sz; j++)
-    for (int i = 0; i < sx; i++) {
-      float x = TER_X0 + (float)i * TER_SP, z = TER_Z0 + (float)j * TER_SP;
-      int k = 0;
-      float y = dam_land(x, z, &k);
-      size_t o = (size_t)j * (size_t)sx + (size_t)i;
-      h[o] = y, kd[o] = (uint8_t)k;
-      float ry;
-      int idx;
-      rg[o] = road_gap_idx(t, x, z, &ry, &idx);
-      lo = fminf(lo, y), hi = fmaxf(hi, y);
-    }
+  for (size_t o = 0; o < (size_t)sx * (size_t)sz; o++) lo = fminf(lo, h[o]), hi = fmaxf(hi, h[o]);
   lo -= 1.0f, hi += 1.0f;
   cw_node n = cw_node_new("Terrain3D", "Land");
   cw_node_set(n, "size_x", cw_val_int(TER_NX));
@@ -741,19 +816,10 @@ static void build_terrain(cw_node parent) {
   cw_terrain *ter = cw_terrain_of(n);
   if (!ter) {
     cw_error("dam: no terrain from the Land node");
-    free(h), free(kd), free(rg);
+    free(h), free(kd), free(rg), free(ctl);
     return;
   }
   cw_terrain_set_heights_m(ter, 0, 0, sx, sz, h);
-  uint32_t *ctl = malloc(sizeof(uint32_t) * (size_t)sx * (size_t)sz);
-  for (int j = 0; j < sz; j++)
-    for (int i = 0; i < sx; i++) {
-      size_t o = (size_t)j * (size_t)sx + (size_t)i;
-      int i0 = i > 0 ? i - 1 : i, i1 = i < sx - 1 ? i + 1 : i, j0 = j > 0 ? j - 1 : j, j1 = j < sz - 1 ? j + 1 : j;
-      float gx = (h[(size_t)j * sx + i1] - h[(size_t)j * sx + i0]) / ((float)(i1 - i0) * TER_SP);
-      float gz = (h[(size_t)j1 * sx + i] - h[(size_t)j0 * sx + i]) / ((float)(j1 - j0) * TER_SP);
-      ctl[o] = land_paint(TER_X0 + (float)i * TER_SP, h[o], TER_Z0 + (float)j * TER_SP, sqrtf(gx * gx + gz * gz), kd[o], rg[o]);
-    }
   cw_terrain_set_control(ter, 0, 0, sx, sz, ctl);
   cw_terrain_scatter_invalidate(ter);
   free(ctl), free(h), free(kd), free(rg);
@@ -2417,8 +2483,20 @@ static void build_tunnel_ribs(cw_node parent, const track *t) {
   pmc_finish(c, parent, "TunnelRibs", false, -1);
 }
 
-static void dam_scenery(cw_node scene, const track *t, uint32_t seed) {
+/* the scenery in four steps: the anchors (and the terrain's samples begun), the samples a band of rows a slice, the
+ * terrain's node, then the rest */
+static cw_node DROOT;
+static void dam_scenery_rest(cw_node scene, const track *t);
+static bool dam_scenery_step(cw_node scene, const track *t, uint32_t seed, int step) {
   (void)seed;
+  if (step == 1) return terrain_rows();
+  if (step == 2) return scatter_models_load();
+  if (step == 3) {
+    build_terrain(DROOT);
+    scatter_models_release();
+  }
+  if (step == 4) dam_scenery_rest(scene, t);
+  if (step != 0) return true;
   PV = game_planned_views();
   find_anchors(t);
   cw_info("dam anchors: crest z %.0f..%.0f, spill %d..%d, tunnel %d..%d, cork %d..%d, gap %d..%d, climb %d..%d, loop %d..%d, xc %.0f floor %.1f rim %.1f",
@@ -2428,7 +2506,13 @@ static void dam_scenery(cw_node scene, const track *t, uint32_t seed) {
   cw_node root = cw_node_new("Node3D", "Dam");
   cw_node_add_child(scene, root);
   if (getenv("RACER_DAM_CHECK")) check_land(t);
-  build_terrain(root);
+  DROOT = root;
+  terrain_begin();
+  return true;
+}
+
+static void dam_scenery_rest(cw_node scene, const track *t) {
+  cw_node root = DROOT;
   build_lake(root);
   t3_vec3 sun_to = v3norm(v3(0.48f, -0.67f, 0.57f)); /* the way the sun's light travels (see the scene file) */
   build_white_water(root, sun_to);
@@ -2512,6 +2596,7 @@ const map_def map_dam = {
             .wall_top = { 0.95f, 0.93f, 0.88f }, .road_tex = TEX_ROAD_CONCRETE, .wall_tex = TEX_WALL_CONCRETE, .road_rough = 0.8f },
   .laps = 3,
   .par_lap = 60,
-  .scenery = dam_scenery,
+  .scenery_step = dam_scenery_step,
+  .scenery_steps = 5,
   .scenery_frame = dam_frame,
 };

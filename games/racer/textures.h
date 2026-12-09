@@ -62,6 +62,7 @@ typedef struct tex_set { t3_texture *map, *normal, *rough, *ao, *emit; } tex_set
 const tex_set *tex_get(int kind);
 /* Builds a band of kind's rows; true once the set is complete (loading screens call this a frame at a time). */
 bool tex_warm(int kind);
+float tex_warm_share(int kind); /* 0..1 of kind's set made so far (1: made) */
 /* Dresses a physical material in a set. repeat_u / repeat_v multiply the mesh's uv. */
 void tex_apply(t3_material *m, int kind, float repeat_u, float repeat_v, float normal_scale, float ao_intensity);
 /* The kerb set for a pair of stripe colours (linear-free sRGB 0..1), built once per pair; the material colour stays white. */
@@ -73,6 +74,7 @@ void tex_free_all(void);
 void tex_forget(int kind); /* the next use of this kind makes its set again */
 void tex_forget_kerbs(void); /* the next use of each kerb pair makes its set again */
 extern int kerb_sat;        /* sw kerb_sat <0|1>: 1 = kerb stripes in full saturated red, as before (a gate's control) */
+extern uint32_t tex_used[2];
 extern uint32_t tex_hash; /* a checksum of everything made, a debug field */
 
 /* a photographed material from the assets, read at (x, y) metres with one repeat every tile metres; false: no such file */

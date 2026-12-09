@@ -42,6 +42,12 @@ land_def land_defaults(void);
 
 /* The Terrain3D node, added under parent and filled; an invalid node (logged) if the engine made no terrain. */
 cw_node land_build(cw_node parent, const land_def *d);
+/* The same in slices under the loading screen: land_begin copies d (its callbacks and ud must stay valid until
+ * land_end), land_step computes a band of rows a call on the job pool until true (load_slice_over), land_end makes the
+ * node. One land at a time. Every sample is the value land_build gives it. */
+void land_begin(const land_def *d);
+bool land_step(void);
+cw_node land_end(cw_node parent);
 
 typedef struct land_layer {
   const char *name, *mesh; /* node name; "models/....glb" */

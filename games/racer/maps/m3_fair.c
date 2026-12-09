@@ -2387,7 +2387,8 @@ static land_paint fa_pt(float x, float y, float z, float slope, void *ud) {
   if (n > 0.35f) return (land_paint){ FA_LEAF, FA_GRASS, (int)(255 * cw_smoothstep(0.35f, 0.6f, n)) };
   return (land_paint){ m > 0 ? FA_DRY : FA_GRASS, n < -0.3f ? FA_SAND : FA_PATH, (int)(255 * cw_smoothstep(0.1f, 0.7f, fabsf(n)) * 0.45f) };
 }
-static void fa_land(cw_node root, const track *t) {
+/* the land in slices (the scenery's steps): its def and land_begin here, land_step in the steps after, then fa_land_end */
+static void fa_land_begin(const track *t) {
   ground_bind(t, &GO);
   float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
   for (int i = 0; i < t->n; i++) x0 = fminf(x0, t->s[i].p.x), x1 = fmaxf(x1, t->s[i].p.x), z0 = fminf(z0, t->s[i].p.z), z1 = fmaxf(z1, t->s[i].p.z);
@@ -2400,7 +2401,10 @@ static void fa_land(cw_node root, const track *t) {
   for (int i = 0; i < 8; i++) d.names[i] = NM[i], d.uv[i] = UV[i];
   d.quality = getenv("RACER_TERQ") ? atoi(getenv("RACER_TERQ")) : THIN ? 1 : -1;
   d.far = THIN ? 600.0f : 1000.0f;
-  cw_node n = land_build(root, &d);
+  land_begin(&d);
+}
+static void fa_land_end(cw_node root) {
+  cw_node n = land_end(root);
   const uint32_t OPEN = (1u << FA_GRASS) | (1u << FA_DRY) | (1u << FA_LEAF) | (1u << FA_SAND);
   land_scatter(n, &(land_layer){ "Broadleaf", "models/trees/broadleaf.glb", 0.0007f, 1u << FA_LEAF, 28, 0.9f, 1.5f, false, 0, THIN ? 220.0f : 420.0f, 40, 60, !THIN, false, 61 });
   land_scatter(n, &(land_layer){ "ScrubOak", "models/trees/scruboak.glb", 0.0012f, OPEN, 30, 1.0f, 1.8f, false, 0, THIN ? 160.0f : 320.0f, 30, 45, !THIN, false, 62 });
@@ -2411,8 +2415,15 @@ static void fa_land(cw_node root, const track *t) {
   land_stats_fields(n, "fair");
 }
 
-static void fair_scenery(cw_node scene, const track *t, uint32_t seed) {
+/* the scenery in three steps: up to the land (begun), the land a band of rows a slice, then the land's node and the rest */
+static bool LAND_ON;
+static cw_node FROOT;
+static void fair_scenery_rest(cw_node scene, const track *t);
+static bool fair_scenery_step(cw_node scene, const track *t, uint32_t seed, int step) {
   (void)seed;
+  if (step == 1) return !LAND_ON || land_step();
+  if (step == 2) fair_scenery_rest(scene, t);
+  if (step != 0) return true;
   TR = t;
   find_places(t);
   THIN = game_planned_views() > 1;
@@ -2444,8 +2455,16 @@ static void fair_scenery(cw_node scene, const track *t, uint32_t seed) {
   GO.base_y = 0;
   GO.seed = 5;
   GT = t;
-  if (getenv("RACER_CARTOON")) ground_plane(root, t, &GO);
-  else fa_land(root, t); /* (GO stays: the props ask it for the ground's height) */
+  FROOT = root;
+  LAND_ON = !getenv("RACER_CARTOON");
+  if (!LAND_ON) ground_plane(root, t, &GO);
+  else fa_land_begin(t); /* (GO stays: the props ask it for the ground's height) */
+  return true;
+}
+
+static void fair_scenery_rest(cw_node scene, const track *t) {
+  cw_node root = FROOT;
+  if (LAND_ON) fa_land_end(root);
 
   dress_style st = fair_dress();
   dress_start_line(root, t, &st);
@@ -2643,7 +2662,8 @@ const map_def map_fair = {
             .wall_top = { 0.96f, 0.9f, 0.76f }, .road_tex = TEX_ROAD_WOOD, .wall_tex = TEX_WALL_WOOD, .road_rough = 0.8f },
   .laps = 3,
   .par_lap = 60,
-  .scenery = fair_scenery,
+  .scenery_step = fair_scenery_step,
+  .scenery_steps = 3,
   .scenery_tick = fair_tick,
   .scenery_frame = fair_frame,
 };

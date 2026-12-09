@@ -52,6 +52,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "cartwheel/debug.h"
 #include "cartwheel/input.h"
@@ -63,6 +64,7 @@
 #include "cartwheel/render2d.h"
 #include "cartwheel/resource.h"
 #include "arena.h"
+#include "textures.h"
 #include "ui.h"
 #include "world.h"
 
@@ -303,9 +305,52 @@ static struct {
   bool battle;
 } LD;
 
+/* ── loading slices (game.h) ── */
+static uint64_t slice_t0;
+static uint64_t mono_ns(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts); /* (cw_time does not move inside a frame in a cart) */
+  return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+void load_slice_begin(void) { slice_t0 = mono_ns(); }
+bool load_slice_over(void) { return mono_ns() - slice_t0 >= 20000000ull; }
+
+/* The texture kinds each map's load asks for (bit k: textures.h kind k; the debug field tex.used after each map has
+ * loaded, the attract race on Salt Flats included), made before the road under the loading screen a band of rows a
+ * slice. Made where the road or the scenery first asked for it, a road's or a ground's set held one frame for 50 to
+ * 200 ms. A kind missing from a list is still made where it is first asked for, in one go. */
+static const uint64_t RACE_TEX[NMAPS] = { 0x2c38200cull, 0x426049c00ull, 0x24080042ull, 0x2a4202026ull, 0xe4011002ull, 0xac020014ull, 0xa42100c0ull, 0x24240920ull };
+static const uint64_t TEST_TEX = 0xb4000001ull;
+static const uint64_t ARENA_TEX[NARENAS] = { 0x900004020ull, 0x2000000ull, 0x200000ull, 0x800010ull, 0x200080ull, 0x300004ull,
+                                             0x600200ull, 0x1400000ull, 0x200000ull, 0x0ull, 0x600001ull, 0x200000ull };
+static int tex_next; /* the next kind to look at */
+static int tex_done, tex_total;
+static float tex_part; /* of the kind being made */
+static uint64_t load_tex_mask(void) { return LD.battle ? ARENA_TEX[LD.map] : LD.map < 0 ? TEST_TEX : RACE_TEX[LD.map]; }
+static bool load_textures(void) {
+  uint64_t m = load_tex_mask();
+  if (tex_next == 0) {
+    tex_done = tex_total = 0;
+    for (int k = 0; k < TEX_KINDS; k++) tex_total += (int)(m >> k & 1);
+  }
+  for (int n = 0; tex_next < TEX_KINDS; n++) {
+    tex_part = tex_warm_share(tex_next);
+    if (!(m >> tex_next & 1)) {
+      tex_next++;
+      continue;
+    }
+    if (n && load_slice_over()) return false;
+    if (tex_warm(tex_next)) tex_next++, tex_done++, tex_part = 0;
+    else tex_part = tex_warm_share(tex_next);
+  }
+  tex_next = 0;
+  return true;
+}
+
 /* the map's scene and its track; false when either failed */
 static bool load_scene(const race_setup *rs) {
   unload();
+  tex_used[0] = tex_used[1] = 0;
   G.race_quality = cw_quality_get();
   G.setup = *rs;
   LD.rs = *rs;
@@ -396,8 +441,8 @@ static void load_road(void) {
   world_build_road(G.scene, &G.S, md);
 }
 
-/* the map's scenery: the longest stage by far */
-static void load_scenery(void) { world_build_scenery(G.scene, &G.S, LD.md); }
+/* the map's scenery: the longest stage by far, a slice a call; true once built */
+static bool load_scenery(void) { return world_build_scenery_step(G.scene, &G.S, LD.md); }
 
 /* the ghost, items, effects, views and sound: the race is ready */
 static void load_finish(void) {
@@ -421,9 +466,7 @@ static void load_finish(void) {
 
 void game_start_race(const race_setup *rs) {
   if (!load_scene(rs)) return;
-  load_road();
-  load_scenery();
-  load_finish();
+  for (int st = 1; st > 0 && st < LOAD_STAGES;) st = game_start_race_stage(rs, st);
 }
 
 /* One stage of loading rs, for a loading screen that draws between them: stage 0 first, then the stage returned,
@@ -431,8 +474,9 @@ void game_start_race(const race_setup *rs) {
 int game_start_race_stage(const race_setup *rs, int stage) {
   switch (stage) {
   case 0: return load_scene(rs) ? 1 : (unload(), -1);
-  case 1: load_road(); return 2;
-  case 2: load_scenery(); return 3;
+  case 1: return load_textures() ? 2 : 1;
+  case 2: load_road(); return 3;
+  case 3: return load_scenery() ? 4 : 3;
   default: load_finish(); return LOAD_STAGES;
   }
 }
@@ -447,7 +491,7 @@ int game_start_race_stage(const race_setup *rs, int stage) {
  * _auto build, the debug channel's race commands) load in one go as before. */
 static struct {
   race_setup rs;
-  int stage;
+  int stage, bar0; /* bar0: where the bar starts (the warm-up's own part comes first) */
   void (*done)(void);
   bool on;
 } PL;
@@ -455,11 +499,16 @@ static struct {
 /* one stage of PL's race: true once it is loaded (or failed), when PL.done has run */
 static bool race_load_step(void *u) {
   (void)u;
-  static const int at[LOAD_STAGES] = { 0, 4, 12, 90 }; /* the bar after each stage, of 100: the scenery is most of it */
-  static const cw_load_stage label[LOAD_STAGES] = { CW_LOAD_ASSETS, CW_LOAD_MESHES, CW_LOAD_SCENE, CW_LOAD_SCENE };
+  /* the bar before each stage, of 100 (the textures and the scenery move it as they go) */
+  static const int at[LOAD_STAGES + 1] = { 0, 2, 30, 34, 96, 100 };
+  static const cw_load_stage label[LOAD_STAGES] = { CW_LOAD_ASSETS, CW_LOAD_TEXTURES, CW_LOAD_MESHES, CW_LOAD_SCENE, CW_LOAD_SCENE };
+  load_slice_begin();
   PL.stage = game_start_race_stage(&PL.rs, PL.stage);
   if (PL.stage >= 0 && PL.stage < LOAD_STAGES) {
-    cw_loading_set(at[PL.stage], 100, label[PL.stage]);
+    int s = PL.stage, a = at[s], span = at[s + 1] - a;
+    float k = s == 1 && tex_total ? ((float)tex_done + tex_part) / (float)tex_total : s == 3 ? world_scenery_progress() : 0.0f;
+    int bar = a + (int)((float)span * k);
+    cw_loading_set(PL.bar0 + bar * (100 - PL.bar0) / 100, 100, label[s]);
     return false;
   }
   cw_loading_set(100, 100, CW_LOAD_SCENE);
@@ -469,14 +518,35 @@ static bool race_load_step(void *u) {
 }
 
 void game_load_race(const race_setup *rs, void (*done)(void)) {
-  PL.rs = *rs, PL.stage = 0, PL.done = done, PL.on = true;
+  PL.rs = *rs, PL.stage = 0, PL.bar0 = 0, PL.done = done, PL.on = true;
   cw_loading_begin(race_load_step, NULL);
 }
 
 bool game_race_loading(void) { return PL.on; }
 
+/* the warm-up's first part, before the attract race: the sounds and the fonts, a slice a call (the bar's first BOOT_BAR) */
+enum { BOOT_BAR = 10 };
+static bool boot_step(void) {
+  static int st;
+  if (st == 0) {
+    if (!audio_load_step()) return false;
+    st = 1;
+    if (load_slice_over()) return false;
+  }
+  if (st == 1) {
+    if (!ui_fonts_step()) return false;
+    st = 2;
+  }
+  return true;
+}
+
 static bool warmup(void *u) {
   (void)u;
+  load_slice_begin();
+  if (!boot_step()) {
+    cw_loading_set((int)(BOOT_BAR * (0.5f * audio_load_share() + 0.5f * ui_fonts_share())), 100, CW_LOAD_ASSETS);
+    return false;
+  }
   if (!PL.on) {
     static bool asked;
     if (asked) return true;
@@ -485,7 +555,7 @@ static bool warmup(void *u) {
     return true;
 #endif
     if (!ui_attract_setup(&PL.rs)) return true;
-    PL.stage = 0, PL.done = ui_attract_loaded, PL.on = true;
+    PL.stage = 0, PL.bar0 = BOOT_BAR, PL.done = ui_attract_loaded, PL.on = true;
   }
   return race_load_step(NULL);
 }
@@ -1092,6 +1162,15 @@ static void cmd_race(int argc, const char **argv, cw_reply *r) {
   if (r) cw_reply_printf(r, "{\"race\":%d}", dm);
 }
 
+/* loadrace <map> [arena]: a race on that map (an arena round with a second argument) loaded as the menus load one, under
+ * the loading screen a slice a frame, with no humans and no menus after it (what a load in play costs) */
+static void cmd_loadrace(int argc, const char **argv, cw_reply *r) {
+  race_setup rs = { .map = argc > 1 ? atoi(argv[1]) : 0, .cpu_skill = 3, .items = true, .mode = argc > 2 ? RM_BATTLE : RM_RACE };
+  for (int i = 0; i < MAXV; i++) rs.vehicle[i] = i * 2 % NVEH, rs.colour[i] = i;
+  game_load_race(&rs, NULL);
+  if (r) cw_reply_printf(r, "{\"loadrace\":%d}", rs.map);
+}
+
 /* trial <map 0..7> [runs]: a time trial now; with the bot on (`bot 1`) runs drives that many runs, retrying after each */
 static void cmd_trial(int argc, const char **argv, cw_reply *r) {
   int dm = argc > 1 ? CW_CLAMP(atoi(argv[1]), 0, NMAPS - 1) : 0;
@@ -1382,7 +1461,9 @@ static void init(void *u) {
   cw_debug_field("karts.best_lap", G.best_lap, CW_DBG_I32, MAXK);
   cw_debug_field("karts.finish_tick", G.finish_tick, CW_DBG_I32, MAXK);
   cw_debug_u32("sim.hash", &G.hash);
+  cw_debug_field("tex.used", tex_used, CW_DBG_I32, 2);
   cw_debug_command("race", "race <map -1..7> [humans] [laps] [class] [assists] [ride 0..5]: start a race now (ride: the first player's vehicle)", cmd_race);
+  cw_debug_command("loadrace", "loadrace <map -1..7> [arena]: that race (or arena round) loaded under the loading screen as the menus load one, no humans", cmd_loadrace);
   cw_debug_command("trial", "trial <map 0..7> [runs]: start a time trial now (the bot drives <runs> runs when it is on)", cmd_trial);
   cw_debug_command("cup", "cup <0..1> [humans] [laps] [races]: a cup now, clicking through its own results (with `bot 1`)", cmd_cup);
   cw_debug_command("eye", "eye <x y z tx ty tz>: hold view 0's camera there looking at the target, no HUD (no arguments: back to the chase)", cmd_eye);

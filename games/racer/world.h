@@ -65,6 +65,9 @@ void world_build(cw_node scene, const sim *s, const map_def *map);
 /* world_build in two parts, a frame apart under the loading screen (main.c's warm-up): the road and karts, then the map's scenery */
 void world_build_road(cw_node scene, const sim *s, const map_def *map);
 void world_build_scenery(cw_node scene, const sim *s, const map_def *map);
+/* the same a slice a call (load_slice_over): true once built */
+bool world_build_scenery_step(cw_node scene, const sim *s, const map_def *map);
+float world_scenery_progress(void); /* 0..1 of the scenery being built */
 bool world_ready(void); /* the map has settled (its scenery cleared from the lanes): the loading screen may lift */
 void world_reset(void);
 void world_tick(const sim *s);
@@ -119,6 +122,10 @@ extern int fx_amb_fade_on; /* sw amb_fade <0|1>: 0 keeps those emitters on at an
 
 /* audio.c: engines, tyres, boosts, items, ambience and the music */
 void audio_init(void);
+/* The sounds and the announcer's lines, after audio_init: a few a call under the loading screen (the warm-up; each
+ * sample decodes its Ogg), true once all are loaded. audio_init itself loads none. */
+bool audio_load_step(void);
+float audio_load_share(void); /* 0..1 of what audio_load_step loads */
 void audio_race_start(const sim *s, const map_def *map);
 void audio_race_stop(void);
 void rumble_events(const sim *s);     /* fixed tick: pad rumble for this tick's sim events (needs the engine's cw_input_rumble; else nothing) */
@@ -153,7 +160,9 @@ bool audio_announcer(void);
 enum { ANN_RECORD, ANN_MEDAL_BRONZE, ANN_MEDAL_SILVER, ANN_MEDAL_GOLD, ANN_MEDAL_AUTHOR, ANN_CUP_WIN, ANN_CUP_TROPHY, ANN_CUP_DONE };
 void audio_announce(int what);
 /* announcer.c's side of audio.c (audio.c drives it on the fixed tick; parent is the bus it speaks into) */
-void announcer_init(int parent);
+void announcer_init(int parent); /* the lines load after it: announcer_load_step */
+bool announcer_load_step(void);
+float announcer_load_share(void); /* 0..1 of the lines loaded */       /* a few of the lines a call (load_slice_over); true once all are loaded */
 void announcer_shutdown(void);
 void announcer_set_volume(float v);
 void announcer_race_start(const sim *s, bool humans);

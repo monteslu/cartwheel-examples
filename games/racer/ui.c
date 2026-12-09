@@ -924,8 +924,6 @@ void ui_init(void) {
   U.f_title = cw_font_load("fonts/Bungee-Regular.ttf", &sdf);
   U.f_hud = cw_font_load("fonts/Fredoka-Bold.ttf", &sdf);
   U.f_small = cw_font_load("fonts/Oswald-VF.ttf", &sdf);
-  const cw_font fonts[] = { U.f_title, U.f_hud, U.f_small };
-  for (unsigned f = 0; f < sizeof fonts / sizeof fonts[0]; f++) cw_font_preload_range(fonts[f], 32, 126);
 
   save_check();
   cw_quality_restore(gfx_saved()); /* the player's graphics settings if they chose any; else Auto */
@@ -983,6 +981,24 @@ void ui_init(void) {
   U.attract_map = 0;
   U.t_stick = U.t_gas = U.t_brake = U.t_drift = U.t_item = U.t_trick = -1;
   touch_setup();
+}
+
+/* The three fonts' printable ASCII made up front (about 2 ms a glyph), a few glyphs a call under the loading screen
+ * (the warm-up's), in the order one cw_font_preload_range a font made them: true once all are made */
+static unsigned font_f;
+static uint32_t font_cp = 32;
+float ui_fonts_share(void) { return ((float)font_f + (float)(font_cp - 32) / 95.0f) / 3.0f; }
+bool ui_fonts_step(void) {
+  unsigned f = font_f;
+  uint32_t cp = font_cp;
+  const cw_font fonts[] = { U.f_title, U.f_hud, U.f_small };
+  for (int n = 0; f < sizeof fonts / sizeof fonts[0]; n++) {
+    if (n && load_slice_over()) return false;
+    cw_font_preload_range(fonts[f], cp, cp);
+    if (++cp > 126) cp = 32, f++;
+    font_f = f, font_cp = cp;
+  }
+  return true;
 }
 
 void ui_shutdown(void) {}

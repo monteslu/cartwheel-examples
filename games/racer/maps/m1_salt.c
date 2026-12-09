@@ -1510,7 +1510,8 @@ static land_paint land_pt(float x, float y, float z, float slope, void *ud) {
     return (land_paint){ SL_SCARP, SL_PLATEAU, (int)(255 * (1 - sstep(0.3f, 0.7f, steep)) * 0.7f) };
   return (land_paint){ SL_PLATEAU, SL_FAN, (int)(255 * sstep(0.5f, 0.9f, n) * 0.6f) };
 }
-static void build_land(cw_node root) {
+/* the land in slices (the scenery's steps): its def and land_begin here, land_step in the steps after, then build_land_end */
+static void build_land_begin(void) {
   land_def d = land_defaults();
   d.spacing = 4.0f, d.nx = d.nz = 1216; /* 4.9 km square: the course and the range round it */
   d.x0 = CX - d.spacing * (float)d.nx * 0.5f, d.z0 = CZ - d.spacing * (float)d.nz * 0.5f;
@@ -1520,7 +1521,10 @@ static void build_land(cw_node root) {
   for (int i = 0; i < 8; i++) d.names[i] = NM[i], d.uv[i] = UV[i];
   d.quality = getenv("RACER_TERQ") ? atoi(getenv("RACER_TERQ")) : SPLIT ? 1 : -1;
   d.far = SPLIT ? 600.0f : 1100.0f;
-  LAND = land_build(root, &d);
+  land_begin(&d);
+}
+static void build_land_end(cw_node root) {
+  LAND = land_end(root);
   float tr = SPLIT ? 260.0f : 480.0f;
   const uint32_t DRY = (1u << SL_PLATEAU) | (1u << SL_FAN);
   land_scatter(LAND, &(land_layer){ "BoulderA", "models/rocks/boulder_a.glb", 0.0008f, DRY | (1u << SL_SCARP), 40, 0.8f, 2.2f, true, 0.3f, tr, 40, 80, true, false, 31 });
@@ -1534,7 +1538,8 @@ static void build_land(cw_node root) {
   land_stats_fields(LAND, "salt");
 }
 
-static void build_ground(cw_node root, const track *t) {
+/* true: the land is begun (land_step, then build_land_end) */
+static bool build_ground(cw_node root, const track *t) {
   GO = ground_defaults();
   GO.cx = CX, GO.cz = CZ;
   GO.half = 900.0f;
@@ -1555,10 +1560,11 @@ static void build_ground(cw_node root, const track *t) {
   if (getenv("RACER_CARTOON")) {
     ground_plane(root, t, &GO);
     far_ground(root);
-  } else {
-    ground_bind(t, &GO);
-    build_land(root);
+    return false;
   }
+  ground_bind(t, &GO);
+  build_land_begin();
+  return true;
 }
 
 static void salt_start(cw_node root, const track *t, prop_set *ps);
@@ -1569,8 +1575,14 @@ static void salt_life(cw_node scene, cw_node root, const track *t);
 static void salt_pan_tall(cw_node root, const track *t);
 static void salt_road_wear(cw_node root, const track *t);
 
-static void salt_scenery(cw_node scene, const track *t, uint32_t seed) {
+/* the scenery in three steps: up to the land (begun), the land a band of rows a slice, then the land's node and the rest */
+static bool LAND_ON;
+static void salt_scenery_rest(cw_node scene, const track *t);
+static bool salt_scenery_step(cw_node scene, const track *t, uint32_t seed, int step) {
   (void)seed;
+  if (step == 1) return !LAND_ON || land_step();
+  if (step == 2) salt_scenery_rest(scene, t);
+  if (step != 0) return true;
   TR = t;
   nflag = nbob = npump = nwheel = nflock = ndevil = 0;
   have_crane = false;
@@ -1586,7 +1598,13 @@ static void salt_scenery(cw_node scene, const track *t, uint32_t seed) {
   cw_node_add_child(scene, ROOT);
   cw_node root = ROOT;
 
-  if (!off('g')) build_ground(root, t);
+  LAND_ON = !off('g') && build_ground(root, t);
+  return true;
+}
+
+static void salt_scenery_rest(cw_node scene, const track *t) {
+  cw_node root = ROOT;
+  if (LAND_ON) build_land_end(root);
 
   /* the dressing the road itself wears */
   dress_style ds = dress_defaults();
@@ -2587,6 +2605,7 @@ const map_def map_salt = {
             .wall_top = { 0.98f, 0.93f, 0.86f }, .road_tex = TEX_ROAD_SALT, .wall_tex = TEX_WALL_HAZARD, .road_rough = 0.8f },
   .laps = 3,
   .par_lap = 60,
-  .scenery = salt_scenery,
+  .scenery_step = salt_scenery_step,
+  .scenery_steps = 3,
   .scenery_frame = salt_frame,
 };

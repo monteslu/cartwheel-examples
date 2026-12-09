@@ -231,6 +231,7 @@ void arena_gfx_build(cw_node scene, const arena_rt *rt, uint32_t seed);
 /* space as Twin Spires paints it (maps/a5_spires.c): the starry dome, a world and its moon, a galaxy, the sun. For any arena
  * out in space */
 void space_sky_build(cw_node scene);
+bool space_sky_warm(void); /* the sky's world texels ahead, a few rows a call (load_slice_over); true once made */
 /* a gate's drawn shapes (arena_prim.gate): the node they hang under (modes_gfx sinks it when the gate goes); invalid none */
 cw_node arena_gate_node(int gate);
 /* a point given in shape i's own frame (x across, y up from its base, z along) in the world, and back (x and z only) */

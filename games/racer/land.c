@@ -9,6 +9,7 @@
 #include "cartwheel/jobs.h"
 #include "cartwheel/quality.h"
 #include "cartwheel/terrain.h"
+#include "game.h"
 #include "land.h"
 
 land_def land_defaults(void) {
@@ -56,14 +57,62 @@ static void land_paints(int begin, int end, int worker, void *ctx) {
     }
 }
 
-cw_node land_build(cw_node parent, const land_def *d) {
-  const int sx = d->nx + 1, sz = d->nz + 1;
-  size_t n = (size_t)sx * (size_t)sz;
-  float *h = malloc(sizeof(float) * n);
-  land_job J = { d, sx, sz, h, NULL };
+/* a band of rows from row0 (cw_parallel_for counts from 0) */
+typedef struct {
+  const land_job *J;
+  int row0;
+} land_band;
+static void land_heights_band(int begin, int end, int worker, void *ctx) {
+  const land_band *B = ctx;
+  land_heights(B->row0 + begin, B->row0 + end, worker, (void *)B->J);
+}
+static void land_paints_band(int begin, int end, int worker, void *ctx) {
+  const land_band *B = ctx;
+  land_paints(B->row0 + begin, B->row0 + end, worker, (void *)B->J);
+}
+
+/* the land being built (land_begin .. land_end): its def, its samples so far */
+static struct {
+  land_def d;
+  land_job J;
+  int sx, sz, row, prow;
+} LB;
+
+void land_begin(const land_def *d) {
+  LB.d = *d;
+  LB.sx = d->nx + 1, LB.sz = d->nz + 1;
+  size_t n = (size_t)LB.sx * (size_t)LB.sz;
+  LB.J = (land_job){ &LB.d, LB.sx, LB.sz, malloc(sizeof(float) * n), malloc(sizeof(uint32_t) * n) };
+  LB.row = LB.prow = 0;
   /* (the lazy state the callbacks share, built here before the workers start: see land_job) */
   (void)d->paint(d->x0, d->height(d->x0, d->z0, d->ud), d->z0, 0, d->ud);
-  cw_parallel_for(sz, 8, land_heights, &J);
+}
+
+/* a band of rows a call on the job pool, the heights first, then the paint (it reads the heights a row either side) */
+bool land_step(void) {
+  enum { BAND = 32 };
+  for (int n = 0; LB.row < LB.sz || LB.prow < LB.sz; n++) {
+    if (n && load_slice_over()) return false;
+    if (LB.row < LB.sz) {
+      int k = LB.sz - LB.row < BAND ? LB.sz - LB.row : BAND;
+      cw_parallel_for(k, 1, land_heights_band, &(land_band){ &LB.J, LB.row });
+      LB.row += k;
+    } else {
+      int k = LB.sz - LB.prow < BAND ? LB.sz - LB.prow : BAND;
+      cw_parallel_for(k, 1, land_paints_band, &(land_band){ &LB.J, LB.prow });
+      LB.prow += k;
+    }
+  }
+  return true;
+}
+
+cw_node land_end(cw_node parent) {
+  const land_def *d = &LB.d;
+  const int sx = LB.sx, sz = LB.sz;
+  size_t n = (size_t)sx * (size_t)sz;
+  float *h = LB.J.h;
+  uint32_t *ctl = LB.J.ctl;
+  LB.J.h = NULL, LB.J.ctl = NULL;
   float lo = 1e9f, hi = -1e9f;
   for (size_t o = 0; o < n; o++) lo = fminf(lo, h[o]), hi = fmaxf(hi, h[o]);
   lo -= 1.0f, hi += 1.0f;
@@ -94,17 +143,21 @@ cw_node land_build(cw_node parent, const land_def *d) {
   cw_terrain *t = cw_terrain_of(node);
   if (!t) {
     cw_error("land: the Terrain3D node made no terrain");
-    free(h);
+    free(h), free(ctl);
     return node;
   }
   cw_terrain_set_heights_m(t, 0, 0, sx, sz, h);
-  uint32_t *ctl = J.ctl = malloc(sizeof(uint32_t) * n);
-  cw_parallel_for(sz, 8, land_paints, &J);
   cw_terrain_set_control(t, 0, 0, sx, sz, ctl);
   cw_terrain_scatter_invalidate(t);
   free(ctl), free(h);
   cw_info("land: %d x %d samples, %.0f m apart, %.1f .. %.1f m", sx, sz, d->spacing, lo, hi);
   return node;
+}
+
+cw_node land_build(cw_node parent, const land_def *d) {
+  land_begin(d);
+  while (!land_step()) {}
+  return land_end(parent);
 }
 
 cw_node land_scatter(cw_node land, const land_layer *l) {
