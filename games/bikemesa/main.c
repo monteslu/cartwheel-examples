@@ -59,7 +59,6 @@ static int visible_tracks(void) {
 #define RIDER_CHARACTER_COUNT 3
 #define RIDER_BIKE_COUNT BIKE_MODEL_COUNT
 static bool person_preview_build;
-static const char *const RIDER_NAMES[RIDER_CHARACTER_COUNT] = { "LM", "LJ", "JP" };
 static const char *const BIKE_NAMES[RIDER_BIKE_COUNT] = { "FOLDING 16\"", "CRUISER 26\"", "E-BIKE 27.5\"", "DJ CARGO 26/20\"", "PENNY FARTHING 60/16\"", "BMX 20\"", "ADULT BIG WHEEL 26/12\"" };
 static const char *const COLOR_NAMES[BIKE_COLOR_COUNT] = { "GREEN", "RED", "BLUE", "YELLOW", "ORANGE", "PURPLE", "BLACK", "WHITE" };
 int TRACK_COUNT;
@@ -2928,15 +2927,13 @@ static void draw_color_swatches(int selected,float x,float y,float width,float s
 static void draw_carousel(float W, float H, float s) {
   bool rider = G.slot[0] == SLOT_RIDER;
   bool paint = G.slot[0] == SLOT_COLOR;
-  const char *name = rider ? RIDER_NAMES[G.chr[0]] : paint ? COLOR_NAMES[G.color[0]] : BIKE_NAMES[G.bike[0]];
+  const char *name = paint ? COLOR_NAMES[G.color[0]] : BIKE_NAMES[G.bike[0]];
   title_text(rider ? "CHOOSE YOUR RIDER" : paint ? "PICK COLOR" : "CHOOSE YOUR BIKE", 0, H * 0.055f, 44 * s,
              rgba(1, 0.67f, 0.22f, 1), CW_ALIGN_CENTER, W);
   if(paint)draw_color_swatches(G.color[0],0,H*.055f+58*s,W,s);
   const char *p = prompt();
   float ph = pblock(p, 0, 0, 0, 18 * s, rgba(1, 1, 1, 1), W - 48 * s, false, NULL), py = H - 8 * s - ph;
-  if (rider) {
-    text(name, 18 * s, py - 12 * s - line_h(14 * s), 14 * s, rgba(1, 1, 1, 0.65f), CW_ALIGN_LEFT, 0);
-  } else {
+  if (!rider) { /* a rider slot shows the rider alone, no label */
     chip(name, W * 0.18f, H * 0.26f, 28 * s, 1);
     text(name, W * 0.02f, H * 0.26f, 28 * s, rgba(1, 1, 1, 1), CW_ALIGN_CENTER, W * 0.32f);
   }
@@ -2968,13 +2965,10 @@ static void draw_player_views(float W, float H, float s) {
     const char *head = st == SLOT_RIDER ? "CHOOSE YOUR RIDER" : st == SLOT_BIKE ? "CHOOSE YOUR BIKE" : st == SLOT_COLOR ? "PICK COLOR" : "READY!";
     title_text(head, r.x, r.y + 14 * k, 30 * k, st == SLOT_READY ? rgba(0.45f, 1, 0.5f, 1) : rgba(1, 0.67f, 0.22f, 1), CW_ALIGN_CENTER, r.w);
     if(st==SLOT_COLOR)draw_color_swatches(G.color[v],r.x,r.y+64*k,r.w,k);
-    const char *name = st == SLOT_RIDER ? RIDER_NAMES[G.chr[v]] : st == SLOT_COLOR ? COLOR_NAMES[G.color[v]] : BIKE_NAMES[G.bike[v]];
+    const char *name = st == SLOT_COLOR ? COLOR_NAMES[G.color[v]] : BIKE_NAMES[G.bike[v]];
     if (st == SLOT_READY) snprintf(b, sizeof b, "%s %s", COLOR_NAMES[G.color[v]], BIKE_NAMES[G.bike[v]]);
     else snprintf(b, sizeof b, "<   %s   >", name);
-    if (st == SLOT_RIDER) {
-      float ns = fmaxf(14 * k, 13.5f * s); /* never under the body size */
-      text(name, r.x + 14 * k, r.y + r.h - 36 * k - 8 * k - line_h(ns), ns, rgba(1, 1, 1, 0.65f), CW_ALIGN_LEFT, 0);
-    } else {
+    if (st != SLOT_RIDER) { /* a rider slot shows the rider alone, no label */
       chip(b, r.x + r.w * 0.5f, r.y + r.h - 76 * k, 24 * k, 1);
       text(b, r.x, r.y + r.h - 76 * k, 24 * k, rgba(1, 1, 1, 1), CW_ALIGN_CENTER, r.w);
     }

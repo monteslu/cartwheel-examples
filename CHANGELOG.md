@@ -3,6 +3,11 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## v0.38.2
+
+- **bikemesa**: the rider pick screen no longer labels the riders. The single-player pick screen and each seat of the split-screen pick screen show the rider alone, with no name under it; the bike and colour picks keep their names.
+- **Tests**: the bikemesa select, split3 and title gates and a launch smoke pass on GL and on WebGPU; the rider pick screen checked through romdev for all three riders, solo and in a three-seat split screen, on both APIs.
+
 ## v0.38.1
 
 - **bikemesa**: the riders' hair is black again, as it was before v0.38.0 turned it dark brown: a natural black with a little variation from strand to strand and a soft cool sheen. Its lengths are the old riders' too: the slim rider's is a medium cut to about the ears with a fringe (it hung to the neck), the rider in jeans keeps a fuller, longer mop whose fringe ends over the brows, clear of the eyes, and the first rider has a short crop under the backwards cap
