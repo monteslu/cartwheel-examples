@@ -69,11 +69,16 @@ export function hairOf(S, F, K) {
   const th = (p) => lerp(lerp(T.side, T.back, smooth(0.02, -0.06, p[0] - C[0])), T.top, smooth(0.0, 0.085, p[1] - C[1])) * (crop ? 1 : 1 - (HS.earIn ?? 0.6) * ear(p));
   // a mop hangs clear of the neck and stands off the head behind the ears: the scalp pushed out, joined to a round about the skull
   const E = crop ? null : ellipsoid(add(C, [-0.004, -0.02, 0]), [0.112 + T.back, 0.12 + T.top, 0.072 + T.side]);
+  // (the round wide enough to take the ears in: their outer edge found along a line through them, the side's thickness over it)
+  let EE = null;
+  if (!crop && HS.earSmooth) { let zo = 0.06; for (const dx of [-0.02, 0, 0.02]) for (const dy of [-0.025, 0, 0.025]) for (let z = 0.06; z < 0.13; z += 0.001) if (head([C[0] - 0.029 + dx, C[1] - 0.017 + dy, z]) < 0 || head([C[0] - 0.029 + dx, C[1] - 0.017 + dy, -z]) < 0) zo = Math.max(zo, z); EE = ellipsoid(add(C, [-0.004, -0.02, 0]), [0.112 + T.back, 0.12 + T.top, zo + 0.5 * T.side]); }
   /** the hair's volume with no lower edge: the cards follow it past where the shell stops */
   const vol = (p) => {
     const hd = head(p);
     if (crop) return hd - T.top * smooth(0.0, 0.022, p[1] - line(p));
-    return smin(hd - th(p), E(p) + 1.2 * Math.max(0, p[0] - (C[0] - 0.02)), 0.012);
+    const v = smin(hd - th(p), E(p) + 1.2 * Math.max(0, p[0] - (C[0] - 0.02)), 0.012);
+    // (HS.earSmooth: over the ears the volume eases onto the round about the skull, so they make no bump in the hair from behind)
+    return EE ? lerp(v, Math.min(v, EE(p)), HS.earSmooth * smooth(0.01, 0.3, ear(p))) : v;
   };
   /** the height of the volume's lower edge: over the brows, down past the temple to the ear, down again to the nape; in soft
    *  scallops a lock wide, so the outline is locks and not a bowl's rim */
@@ -160,8 +165,10 @@ export function hairOf(S, F, K) {
     const p = trace(vol, from, dir, 0.4);
     if (Math.hypot(p[0] - C[0], p[2]) < 0.02) continue;
     if (crop && p[1] < line(p) + 0.003) continue;
+    // a crop's front edge under the cap's band is a clean line, the strands' parting tips short (long ones read as spikes)
+    const cropFront = crop && Math.abs(az) < 0.9;
     if (HS.capIn && HS.capIn(p) > -0.006 && p[1] > HS.capRim(p) + 0.012) continue;
-    growCard(p, i, { down: true, keep: crop ? j % 5 === 0 : row === 1, shade: row ? 1 : 0.9, lift: row ? 0.0012 : 0, maxLen: crop ? 0.014 + 0.008 * rnd(i, 2) : 0.12, tip: crop ? 0.03 : undefined, over: crop ? 0.002 + 0.008 * rnd(i, 9) : undefined, seg: crop ? 0.005 : 0.009 });
+    growCard(p, i, { down: true, keep: crop ? j % 5 === 0 : row === 1, shade: row ? 1 : 0.9, lift: row ? 0.0012 : 0, maxLen: crop ? (cropFront ? 0.011 : 0.014) + 0.008 * rnd(i, 2) : 0.12, tip: crop ? (cropFront ? 0.007 : 0.03) : undefined, over: crop ? (cropFront ? 0.001 + 0.0025 * rnd(i, 9) : 0.002 + 0.008 * rnd(i, 9)) : undefined, seg: crop ? 0.005 : 0.009 });
   }
   return { name: 'hair', f, col, mat: 'hair', lo: [K.back - 0.09, C[1] - 0.2, -0.18], hi: [K.front + 0.06, K.top + 0.08, 0.18], h: 0.003, err: 0.0006, weigh: 'head', lockAt: () => -1, uvOf, rep: REP, cards, vol, cardCount: made };
 }

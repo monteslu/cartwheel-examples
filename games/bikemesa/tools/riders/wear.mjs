@@ -24,13 +24,15 @@ const band = (x, w) => { const t = clamp(1 - Math.abs(x) / w); return t * t * (3
 export function shirtOf(S, F, bottoms) {
   const long = S.top === 'long', slim = S.fit === 'slim';
   const off = slim ? 0.009 : 0.011, hemY = HIP_Y - 0.052;
-  // the cloth hangs from the chest and the shoulder blades instead of following the waist in
-  const zlim = slim ? 0.138 : 0.152;
+  // the cloth hangs from the chest and the shoulder blades, falling in toward the waist as it goes down (a T-shirt drapes
+  // over the trunk with a little ease: it neither follows every hollow nor drops straight from the chest like a box)
+  const W = slim ? 0.885 : 1;
+  const zlimAt = (y) => W * (y < HIP_Y + 0.08 ? 0.152 : lerp(lerp(0.152, 0.14, smooth(HIP_Y + 0.08, HIP_Y + 0.2, y)), 0.155, smooth(HIP_Y + 0.22, HIP_Y + 0.42, y)));
+  const FALL = 0.0042; // how far in the cloth comes for each 22 mm it hangs below what holds it up (a slope of about 0.19)
   // (it hangs from the chest and the back, not from the arm pit: what is above a point is looked up no further out than
   // the flank, or the ragged edge of the body's field where the arm joins it hung down the side as a torn strip)
-  const zc = zlim - 0.012;
-  const hang1 = (p) => { const az = Math.abs(p[2]), zq = az > zc ? Math.sign(p[2]) * zc : p[2], side = Math.max(0, az - zc), pit = side > 0 ? smooth(SHOULDER_Y - 0.4, SHOULDER_Y - 0.33, p[1]) * smooth(SHOULDER_Y - 0.02, SHOULDER_Y - 0.06, p[1]) : 0;
-    const d0 = pit > 0 ? lerp(F.core(p), F.core([p[0], p[1], zq]) + side, pit) : F.core(p); let d = 1e9; for (let k = 1; k <= 14; k++) d = smin(d, F.core([p[0], p[1] + k * 0.022, zq]) + side + k * 0.0011, 0.012); return Math.min(d0, d + 1.5 * Math.max(0, Math.abs(p[2]) - zlim)); };
+  const hang1 = (p) => { const zlim = zlimAt(p[1]), zc = zlim - 0.012, az = Math.abs(p[2]), zq = az > zc ? Math.sign(p[2]) * zc : p[2], side = Math.max(0, az - zc), pit = side > 0 ? smooth(SHOULDER_Y - 0.4, SHOULDER_Y - 0.33, p[1]) * smooth(SHOULDER_Y - 0.02, SHOULDER_Y - 0.06, p[1]) : 0;
+    const d0 = pit > 0 ? lerp(F.core(p), F.core([p[0], p[1], zq]) + side, pit) : F.core(p); let d = 1e9; for (let k = 1; k <= 10; k++) d = smin(d, F.core([p[0], p[1] + k * 0.022, zq]) + side + k * FALL, 0.012); return Math.min(d0, d + 1.5 * Math.max(0, Math.abs(p[2]) - zlim)); };
   // cloth does not print the muscles under it: the body's shape, evened out over a couple of centimetres
   const hang = (p) => { const e = 0.014; return 0.4 * hang1(p) + 0.15 * (hang1([p[0], p[1] + e, p[2]]) + hang1([p[0], p[1] - e, p[2]]) + hang1([p[0], p[1], p[2] + e]) + hang1([p[0], p[1], p[2] - e])); };
   const neckA = [0.004, SHOULDER_Y - 0.02, 0], neckB = [0.03, SHOULDER_Y + 0.14, 0], neckR = S.neckR ?? 0.064;
@@ -46,7 +48,7 @@ export function shirtOf(S, F, bottoms) {
   const sleeve = (A, p) => {
     const t = along(p, A.T.S, A.du);
     if (!long) {
-      const u = clamp(t / A.sl), d = F.arm[A.sz](p) - (off + 0.001 + 0.008 * u) - 0.0011 * band(t - A.sl + 0.009, 0.008);
+      const u = clamp(t / A.sl), d = F.arm[A.sz](p) - (off + 0.001 + 0.005 * u) - 0.0011 * band(t - A.sl + 0.009, 0.008);
       return smax(d, t - A.sl, 0.003);
     }
     const tf = along(p, A.T.E, A.df), d = F.arm[A.sz](p) - (off + 0.003 + 0.004 * smooth(0.0, 0.1, tf));
@@ -54,12 +56,16 @@ export function shirtOf(S, F, bottoms) {
     return smax(d - cuff, along(p, A.wrist, A.df), 0.003);
   };
   const folds = (p) => {
-    // bunching above the hem, drag lines from the arm pits, a slow unevenness everywhere
-    const waist = smooth(HIP_Y + 0.2, HIP_Y - 0.02, p[1]);
-    const cr = Math.sin(p[1] * 44 + 6 * N3(p, 8) + 2.6 * Math.atan2(p[2], p[0])), a = Math.sign(cr) * Math.abs(cr) ** 0.6 * 0.0034 * waist * (0.5 + N3(p, 5, nz2) + 0.5);
+    // the drape: soft folds running down from the chest and the shoulder blades, fuller toward the hem where the cloth
+    // hangs free; a little bunching just over the hem; drag lines from the arm pits; a slow unevenness everywhere
+    const fall = smooth(SHOULDER_Y - 0.16, HIP_Y + 0.05, p[1]); // 0 under the chest, 1 toward the hem
+    const ang = Math.atan2(p[2], p[0] - 0.015), dr = Math.sin(ang * 7 + 2.4 * N3([p[0], p[1] * 0.3, p[2]], 7) + 0.8 * N3(p, 4, nz2));
+    const drape = Math.sign(dr) * Math.abs(dr) ** 1.6 * 0.0032 * fall;
+    const waist = smooth(HIP_Y + 0.07, HIP_Y - 0.03, p[1]);
+    const cr = Math.sin(p[1] * 44 + 6 * N3(p, 8) + 2.6 * Math.atan2(p[2], p[0])), a = Math.sign(cr) * Math.abs(cr) ** 0.8 * 0.0018 * waist * (0.5 + N3(p, 5, nz2) + 0.5);
     const pit = Math.exp(-(((p[1] - (SHOULDER_Y - 0.13)) / 0.1) ** 2)) * smooth(0.08, 0.16, Math.abs(p[2]));
-    const b = Math.sin((p[1] * 0.75 + Math.abs(p[2]) * 0.6 - p[0] * 0.35) * 70 + 4 * N3(p, 11, nz2)) * 0.0022 * pit;
-    return a + b + 0.002 * N3(p, 6) + 0.0006 * N3(p, 23, nz2);
+    const b = Math.sin((p[1] * 0.75 + Math.abs(p[2]) * 0.6 - p[0] * 0.35) * 70 + 4 * N3(p, 11, nz2)) * 0.0018 * pit;
+    return drape + a + b + 0.0016 * N3(p, 6) + 0.0005 * N3(p, 23, nz2);
   };
   const armFold = (A, p) => {
     const t = along(p, A.T.S, A.du), tf = along(p, A.T.E, A.df);
@@ -69,18 +75,23 @@ export function shirtOf(S, F, bottoms) {
   };
   // the seam where a sleeve is set in: round the arm at the shoulder's point
   const seam = (A, p) => { const q = sub(p, A.T.S), t = dot(q, A.du), r = len(sub(q, mul(A.du, t))); return band(t + 0.012 - 0.25 * Math.max(0, p[1] - A.T.S[1]), 0.0035) * smooth(0.13, 0.1, r) * smooth(0.14, 0.17, Math.abs(p[2])); };
+  // what the hem goes over: the shorts, and above their waistband a cone rising in from it (the cloth comes down off
+  // the waist and out over the band in one sweep, no ledge where the band's top edge is)
+  // (and the cloth spans the hollow down the middle of the seat and the front instead of following it in)
+  const over0 = (p) => { let d = bottoms.f(p); for (let k = 1; k <= 12; k++) d = smin(d, bottoms.f([p[0], p[1] - k * 0.004, p[2]]) + k * 0.0022, 0.006); return d; };
+  const over = (p) => { const d = over0(p), mid = smooth(0.06, 0.02, Math.abs(p[2])); if (mid <= 0) return d; const span = Math.min(over0([p[0], p[1], p[2] + 0.04]), over0([p[0], p[1], p[2] - 0.04])) + 0.004; return Math.min(d, lerp(d, span, mid)); };
   let DENT = true;
   const body = (p) => {
     let d = hang(p) - off;
     // over the waistband, not into it
-    if (p[1] < HIP_Y + 0.16) d = smin(d, bottoms.f(p) - 0.0115 + 0.22 * Math.max(0, p[1] - (HIP_Y - 0.02)), 0.045);
+    if (p[1] < HIP_Y + 0.16) d = smin(d, over(p) - 0.0065 + 0.25 * Math.max(0, p[1] - (HIP_Y - 0.02)), 0.026);
     d += folds(p) * smooth(HIP_Y - 0.06, HIP_Y + 0.06, p[1]);
     // the hanging arms rest against the cloth: it gives way to them instead of passing through
     // (a shallow, soft dent: a deep one was a dark ragged crease down the flank when the arms were on the bars)
     if (DENT) for (const A of arms) if (p[2] * A.sz > 0.08) d = Math.min(smax(d, -A.rest(p), 0.03), d + 0.008);
     // but never down to what it covers: a thin layer stays over the body and the waistband under the arm
     d = Math.min(d, hang(p) - 0.0045);
-    if (p[1] < HIP_Y + 0.16) d = Math.min(d, bottoms.f(p) - 0.004);
+    if (p[1] < HIP_Y + 0.16) d = Math.min(d, over(p) - 0.004);
     d = smax(d, hemY - p[1], 0.005);
     // the hem: a turned edge, a stitch line above it
     d -= 0.0012 * band(p[1] - hemY - 0.008, 0.008);
@@ -103,7 +114,7 @@ export function shirtOf(S, F, bottoms) {
     // the neck opening, and its ribbed band standing a little proud
     d -= 0.003 * band(nk - 0.008, 0.012) * smooth(SHOULDER_Y - 0.06, SHOULDER_Y - 0.01, p[1]);
     d = smax(d, -nk, 0.003);
-    return smax(d, p[1] - (SHOULDER_Y + 0.085), 0.004);
+    return smax(d, p[1] - (SHOULDER_Y + 0.105), 0.006);
   };
   // the shading in the folds is the cloth's own, not the dent's: the arm is not there when the rider rides
   const sh = shade((p) => { const was = DENT; DENT = false; const d = f(p); DENT = was; return d; }, 0.014, 0.5);
@@ -130,7 +141,7 @@ export function bottomsOf(S, F) {
   const jeans = S.bottom === 'jeans', slim = S.fit === 'slim';
   const base = lin(S.bottomCol), waistY = HIP_Y + 0.045;
   const hemY = jeans ? ANKLE_Y + 0.004 : HIP_Y - LEG + 0.012;
-  const R = jeans ? { hip: 0.102, knee: 0.079, ankle: 0.066 } : slim ? { hip: 0.094, knee: 0.08 } : { hip: 0.112, knee: 0.097 };
+  const R = jeans ? { hip: 0.102, knee: 0.079, ankle: 0.066 } : slim ? { hip: 0.09, knee: 0.08 } : { hip: 0.104, knee: 0.097 };
   const legs = [1, -1].map((sz) => {
     const T = joints(sz), top = [0, HIP_Y - 0.03, T.H[2]], knee = [0.006, HIP_Y - LEG, T.K[2]];
     const tube = jeans ? ((a, b) => (p) => Math.min(a(p), b(p)))(roundCone(top, knee, R.hip, R.knee), roundCone(knee, [0, ANKLE_Y + 0.02, T.A[2]], R.knee, R.ankle))
@@ -152,9 +163,11 @@ export function bottomsOf(S, F) {
   };
   const f = (p) => {
     const sz = p[2] >= 0 ? 1 : -1, L = legs[sz > 0 ? 0 : 1];
-    let d = Math.min(L.tube(p), F.leg[sz](p) - 0.009);
+    // the legs' tubes are drawn in over the hips to the waistband (a band round the waist, not a shelf standing out from it)
+    const nip = 0.35 * Math.max(0, p[1] - (HIP_Y - 0.06));
+    let d = Math.min(L.tube(p) + nip, F.leg[sz](p) - 0.009);
     const o = legs[sz > 0 ? 1 : 0];
-    d = smin(d, o.tube(p), 0.012);
+    d = smin(d, o.tube(p) + nip, 0.012);
     d = smin(d, smax(F.trunk(p) - 0.014, p[1] - waistY, 0.004), 0.03);
     d += folds(p, sz);
     // seams: down the outside of each leg, and the hem's stitch line

@@ -3,10 +3,13 @@
 //
 //   node games/bikemesa/tools/riders/make-riders.mjs [0 1 2] [--sheet <dir>] [--check]
 //
-// --sheet draws contact sheets of each rider (standing, the head, details, riding) on the CPU. --check measures that
+// --sheet draws contact sheets of each rider (standing, the trunk and the hem close, the head, details, riding) on the CPU
+// (RIDERS_SLOT=n: the shirt in seat n's colour). --check measures that
 // nothing floats: the fists closed round the bars' line, the soles at the pedals' height, the cap on the hair with no
-// hair through it, the hair's shell on the scalp and every hair card rooted on the shell, and exits 1 when a rider fails. RIDERS_CONTROL=grip (the
-// fists 5 cm off the bar), sole (the shoes 3 cm up), cap (the cap 2 cm up) or hair (a piece of hair and a card's root off the head) must each fail.
+// hair through it, the hair's shell on the scalp and every hair card rooted on the shell, no skin through the clothes standing
+// or riding, and exits 1 when a rider fails. RIDERS_CONTROL=grip (the fists 5 cm off the bar), sole (the shoes 3 cm up), cap (the
+// cap 2 cm up), hair (a piece of hair and a card's root off the head) or skin (the skin under the clothes' borders 12 mm out)
+// must each fail. RIDERS_DEBUG=1 lists each point of skin found through the clothes.
 //
 // Each rider is the CC0 base figure (cc0/, Quaternius' Universal Base Characters, CC0 1.0) stood in the game's rest
 // pose with its hands closed round the bars (body.mjs), sized and given a face of its own, then dressed in pieces
@@ -22,7 +25,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildBody, skin, ridePose, smoothNormals, BONES, BI, REST, joints, sub, add, mul, dot, norm, cross, len, clamp, smooth, lerp, HIP_Y, LEG, SHOULDER_Y, HEAD_Y, ANKLE_Y } from './body.mjs';
+import { buildBody, shapeTrunk, skin, ridePose, smoothNormals, BONES, BI, REST, joints, sub, add, mul, dot, norm, cross, len, clamp, smooth, lerp, HIP_Y, LEG, SHOULDER_Y, HEAD_Y, ANKLE_Y } from './body.mjs';
 import { meshField } from './field.mjs';
 import { mesh as surfaceNets, simplify } from './sdf.mjs';
 import { shirtOf, bottomsOf, socksOf, shoeOf, browsOf, capOf, skullOf, hairline, lin } from './wear.mjs';
@@ -49,7 +52,7 @@ export const RIDERS = [
     // black medium-length hair
     name: 'r1', fit: 'slim', girth: { arm: 0.74, leg: 0.8, torso: 0.83, hand: 0.84, neck: 0.74 }, neckR: 0.053,
     top: 'tee', bottom: 'shorts', bottomCol: [0.52, 0.45, 0.31], socks: true, shoeCol: [0.32, 0.17, 0.085], shoeWorn: [0.44, 0.26, 0.14], shoeScale: [0.93, 0.9],
-    hairCol: HAIR, hair: { style: 'mop', thick: { top: 0.014, side: 0.012, back: 0.014 }, cut: { fringe: 0.03, side: -0.02, back: -0.066, tilt: 0.05 }, roots: 150, edge: 84, wide: 0.024, over: [0.006, 0.018], sweep: 0.12, fringeSweep: 0.5, gravity: 0.6, tip: 0.055 },
+    hairCol: HAIR, hair: { style: 'mop', thick: { top: 0.014, side: 0.012, back: 0.014 }, cut: { fringe: 0.03, side: -0.02, back: -0.066, tilt: 0.05 }, roots: 150, edge: 84, wide: 0.024, over: [0.006, 0.018], sweep: 0.12, fringeSweep: 0.5, gravity: 0.6, tip: 0.055, earSmooth: 1 },
     hairline: { front: 0.056, temple: 0.05, ear: 0.014, nape: 0.088, burn: 0.03 },
     face: 'boy', shirtTint: [0.85, 0.11, 0.095] },
   { // the one in jeans: a near-black long-sleeved shirt, blue jeans, black shoes, fuller and longer black hair
@@ -236,12 +239,8 @@ async function build(ri, sheetDir) {
       if (r < R && r > 1e-6) { body.pos[i * 3] = G[0] + (dx / r) * R; body.pos[i * 3 + 1] = G[1] + (dy / r) * R; }
     }
   }
-  // the base's wide back sits where the hanging arms are: taken in under them (the shirt covers it)
-  for (let i = 0; i < body.w.length; i++) {
-    const wt = (body.w[i].find((x) => x[0] === BI.torso) || [0, 0])[1], y = body.pos[i * 3 + 1], z = body.pos[i * 3 + 2];
-    const lim = lerp(0.128, 0.165, smooth(SHOULDER_Y - 0.1, SHOULDER_Y + 0.0, y)) * (S.fit === 'slim' ? 0.86 : 1), k = smooth(HIP_Y + 0.1, HIP_Y + 0.2, y) * wt;
-    if (Math.abs(z) > lim) body.pos[i * 3 + 2] = z - Math.sign(z) * (Math.abs(z) - lim) * 0.75 * k;
-  }
+  // an athletic trunk of the base's hero (body.mjs shapeTrunk): a shallower ribcage, a waist, sloping shoulders
+  shapeTrunk(body, S);
   body.nrm = smoothNormals(body.pos, body.idx, body.src);
   // landmarks
   let chin = [-9, 0, 0];
@@ -298,7 +297,9 @@ async function build(ri, sheetDir) {
         else allow = (b) => side(b) === sz && /^(shin|foot)/.test(BONES[b]);
         let x = weigher(p, allow) || [[P.name === 'sleeves' ? BI[sz > 0 ? 'uarmL' : 'uarmR'] : BI.torso, 1]];
         // weights of bones the piece does not ride on (a forearm's in a T-shirt sleeve, a foot's in a sock) go to their parents
-        x = x.map(([b, v]) => [P.name === 'shirt' && S.top !== 'long' && BONES[b].startsWith('farm') ? BI['uarm' + BONES[b].slice(-1)] : P.name === 'bottoms' && BONES[b].startsWith('foot') ? BI['shin' + BONES[b].slice(-1)] : b === BI.head && P.name === 'shirt' ? BI.torso : b, v]);
+        x = x.map(([b, v]) => [P.name === 'shirt' && S.top !== 'long' && BONES[b].startsWith('farm') ? BI['uarm' + BONES[b].slice(-1)] : P.name === 'bottoms' && BONES[b].startsWith('foot') ? BI['shin' + BONES[b].slice(-1)] : b === BI.head && P.name === 'shirt' && p[1] < SHOULDER_Y + 0.02 ? BI.torso : b, v]);
+        // (the collar keeps the neck's share of the head: riding, the head stays up while the trunk leans, and a collar on the
+        // trunk alone left the back of the neck standing out of it)
         if (P.name === 'shirt' && p[1] < HIP_Y + 0.07 && !P.onSleeve(p)) {
           // over the shorts the shirt goes exactly as they do (the same weights as a point of the shorts there): any other
           // way and the hip came through the hem when the rider sat, a ragged join. Above them it eases back to the trunk's.
@@ -325,7 +326,21 @@ async function build(ri, sheetDir) {
   const solid = made.filter((x) => x.name !== 'cap' && x.f);
   const inside = new Uint8Array(body.w.length);
   for (let i = 0; i < body.w.length; i++) { const p = [body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]]; if (p[1] < ANKLE_Y + 0.016) inside[i] = 1; else for (const x of solid) if (x.name !== 'hair' && x.name !== 'beard' && x.name !== 'browhair' && x.f(p) < -0.0025) { inside[i] = 1; break; } }
-  const skinM = { pos: [], nrm: [], col: [], w: [], idx: [] }, hairM = { pos: [], nrm: [], col: [], w: [], idx: [] };
+  // and every triangle touching the arm's skin under the shirt's body (the arm pit and the flank beside it, not under a
+  // sleeve): with the arms on the bars that skin swings out from under the flank, through the cloth
+  const deep = new Uint8Array(body.w.length);
+  if (!only || only.includes('shirt')) for (let i = 0; i < body.w.length; i++) {
+    if (body.part[i] !== 2 || !inside[i] || body.w[i].reduce((q, [b, x]) => q + (/^uarm/.test(BONES[b]) ? x : 0), 0) < 0.5) continue;
+    const p = [body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]];
+    if (shirt.f(p) < -0.004 && !shirt.onSleeve(p)) deep[i] = 1;
+  }
+  // (the same behind the knee: the thigh's skin a centimetre up inside the shorts' hem folds out under it when the knee bends)
+  if (!only || only.includes('bottoms')) for (let i = 0; i < body.w.length; i++) {
+    if (body.part[i] !== 2 || !inside[i] || body.pos[i * 3] > -0.03 || body.w[i].reduce((q, [b, x]) => q + (/^shin/.test(BONES[b]) ? x : 0), 0) < 0.2) continue;
+    const p = [body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]];
+    if (bottoms.f(p) < -0.008) deep[i] = 1;
+  }
+  const skinCov = [], skinM = { pos: [], nrm: [], col: [], w: [], idx: [] }, hairM = { pos: [], nrm: [], col: [], w: [], idx: [] };
   const remap = new Int32Array(body.w.length).fill(-1);
   const line = hairline(K, S), base = lin(SKIN);
   const lip = [0.106, HEAD_Y - 0.0815, 0];
@@ -351,7 +366,7 @@ async function build(ri, sheetDir) {
     const I = [body.idx[t], body.idx[t + 1], body.idx[t + 2]], part = body.part[I[0]];
     if (part === 1) continue;                                 // the base's eyes: replaced below
     if (part === 0 && I.some((i) => body.pos[i * 3 + 1] > HEAD_Y - 0.007)) continue; // and its brows (browsOf)
-    if (part === 2 && inside[I[0]] && inside[I[1]] && inside[I[2]]) continue;
+    if (part === 2 && ((inside[I[0]] && inside[I[1]] && inside[I[2]]) || deep[I[0]] || deep[I[1]] || deep[I[2]])) continue;
     const dst = part === 0 ? hairM : skinM;
     for (const i of I) {
       if (remap[i] < 0) {
@@ -359,6 +374,7 @@ async function build(ri, sheetDir) {
         const p = [body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]], n = [body.nrm[i * 3], body.nrm[i * 3 + 1], body.nrm[i * 3 + 2]];
         const wh = (body.w[i].find((x) => x[0] === BI.head) || [0, 0])[1];
         dst.pos.push(...p); dst.nrm.push(...n); dst.w.push(top4(body.w[i]));
+        if (dst === skinM) skinCov.push(inside[i] && p[1] >= ANKLE_Y + 0.016 ? 1 : 0); // under cloth at rest (the checks)
         dst.col.push(...(part === 0 ? browC : skinCol(p, n, wh)));
       }
       dst.idx.push(remap[i]);
@@ -377,7 +393,7 @@ async function build(ri, sheetDir) {
   made.push({ name: 'skin', mat: 'skin', ...skinM }, { name: 'brows', mat: 'hair', ...hairM, uv: Array.from({ length: (hairM.pos.length / 3) * 2 }, (_, i) => (i % 2 ? 0.2 : hairM.pos[(i >> 1) * 3 + 1] / 0.02)) });
   const tris = made.reduce((s, m) => s + m.idx.length / 3, 0);
   console.log(`${S.name}: ${tris} triangles (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
-  return { S, made, body, K, F, cap, skinBase: base };
+  return { S, made, body, K, F, cap, skinBase: base, skinCov };
 }
 
 /** drops the connected pieces of a mesh that do not touch the surface f (a crumb of hair the mesher left in the air) */
@@ -442,6 +458,35 @@ function check(R) {
     if (hc) for (let i = 0; i < hc.pos.length; i += 3) { const p = [hc.pos[i], hc.pos[i + 1], hc.pos[i + 2]]; if (p[1] > R.cap.rimY(p) + 0.004 && R.cap.inner(p) > 0.0085) poke++; }
     say(gap < 0.01 && gap > -0.003 && poke === 0, `cap: its crown ${(gap * 1000).toFixed(1)} mm over the hair, ${poke} hair vertices through it`);
   }
+  // no skin through the clothes: the edge of the skin that is drawn under each piece's border (a vertex of it inside the cloth at
+  // rest) stays behind the cloth standing and riding, the crank round in quarters. Behind: on the inner side of the nearest
+  // cloth vertex's surface (the cloth posed with the same bones)
+  {
+    const cloth = R.made.filter((m) => ['shirt', 'sleeves', 'bottoms', 'socks', 'shoeL', 'shoeR'].includes(m.name));
+    let worst = 0, out = 0, n = 0;
+    for (const pose of [null, ...[0, 1.57, 3.14, 4.71].map((c) => ridePose(c))]) {
+      const sk = pose ? skin(skinM, pose) : skinM, G = 0.02, cells = new Map(), key = (x, y, z) => x + 4096 * (y + 4096 * z);
+      const posed = cloth.map((m) => (pose ? skin(m, pose) : m));
+      posed.forEach((m, mi) => { for (let i = 0; i < m.pos.length; i += 3) { const k = key(Math.floor(m.pos[i] / G) + 2048, Math.floor(m.pos[i + 1] / G) + 2048, Math.floor(m.pos[i + 2] / G) + 2048); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(mi, i); } });
+      for (let v = 0; v < R.skinCov.length; v++) {
+        if (!R.skinCov[v]) continue;
+        const p = [sk.pos[v * 3], sk.pos[v * 3 + 1], sk.pos[v * 3 + 2]];
+        if (C === 'skin') { p[0] += 0.012 * sk.nrm[v * 3]; p[1] += 0.012 * sk.nrm[v * 3 + 1]; p[2] += 0.012 * sk.nrm[v * 3 + 2]; }
+        const cx = Math.floor(p[0] / G) + 2048, cy = Math.floor(p[1] / G) + 2048, cz = Math.floor(p[2] / G) + 2048;
+        let best = 9, bm = -1, bi = -1;
+        for (let x = cx - 1; x <= cx + 1; x++) for (let y = cy - 1; y <= cy + 1; y++) for (let z = cz - 1; z <= cz + 1; z++) {
+          const l = cells.get(key(x, y, z)); if (!l) continue;
+          for (let k = 0; k < l.length; k += 2) { const m = posed[l[k]], i = l[k + 1], d = Math.hypot(m.pos[i] - p[0], m.pos[i + 1] - p[1], m.pos[i + 2] - p[2]); if (d < best) { best = d; bm = l[k]; bi = i; } }
+        }
+        n++;
+        if (bm < 0) continue;
+        const m = posed[bm], s2 = (p[0] - m.pos[bi]) * m.nrm[bi] + (p[1] - m.pos[bi + 1]) * m.nrm[bi + 1] + (p[2] - m.pos[bi + 2]) * m.nrm[bi + 2];
+        if (s2 > 0.005) { out++; if (process.env.RIDERS_DEBUG) console.log(`    out: pose ${pose ? "ride" : "rest"} ${cloth[bm].name} rest at ${[skinM.pos[v * 3], skinM.pos[v * 3 + 1], skinM.pos[v * 3 + 2]].map((x) => x.toFixed(3))} by ${(s2 * 1000).toFixed(1)} mm, nearest ${(best * 1000).toFixed(1)} mm, bones ${skinM.w[v].map(([b, x]) => BONES[b] + ":" + x.toFixed(2))}`); }
+        worst = Math.max(worst, s2);
+      }
+    }
+    say(out === 0, `no skin through the clothes: ${n} looks at skin under a border, ${out} out in front of the cloth (the furthest ${(worst * 1000).toFixed(1)} mm)`);
+  }
   return fails;
 }
 
@@ -458,8 +503,11 @@ const gripBar = (sz) => { const G = joints(sz).G, pos = [], nrm = [], idx = [], 
 function sheets(R, dir) {
   mkdirSync(dir, { recursive: true });
   { const G = joints(1).G, c = [G[0], G[1] + 0.02, G[2]]; sheet([...parts(R), gripBar(1)], [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [0.01, -1, 0], [0.5, -0.5, 0.7]].map((d) => ({ dir: d, center: c, span: 0.2 })), join(dir, R.S.name + '-grip.png'), 520, 3); }
-  const P = parts(R), c = [0.02, 0.92, 0], hc = [0.02, HEAD_Y - 0.01, 0];
+  const P = parts(R, null, +(process.env.RIDERS_SLOT || 0)), c = [0.02, 0.92, 0], hc = [0.02, HEAD_Y - 0.01, 0];
   sheet(P, [[1, 0, 0], [0.7, 0.15, 0.7], [0, 0, 1], [-0.7, 0.15, 0.7], [-1, 0, 0], [0, 0, -1]].map((d) => ({ dir: d, center: c, span: 1.95 })), join(dir, R.S.name + '-stand.png'), 640, 3);
+  // the trunk close: the front, three quarters, the side, three quarters from behind, the back (the shape of the shirt)
+  sheet(P, [[1, 0, 0], [0.7, 0.05, 0.7], [0, 0, 1], [-0.7, 0.05, 0.7], [-1, 0, 0]].map((d) => ({ dir: d, center: [0.02, 1.3, 0], span: 0.95 })), join(dir, R.S.name + '-trunk.png'), 560, 5);
+  sheet(P, [[1, 0, 0], [0.7, 0.05, 0.7], [0, 0, 1], [-1, 0, 0]].map((d) => ({ dir: d, center: [0.02, HIP_Y, 0], span: 0.45 })), join(dir, R.S.name + '-hem.png'), 560, 4);
   sheet(P, [[1, 0, 0], [0.7, 0.1, 0.7], [0, 0, 1], [-0.7, 0.2, 0.7], [-1, 0, 0], [0.3, 1, 0.01]].map((d) => ({ dir: d, center: hc, span: 0.36 })), join(dir, R.S.name + '-head.png'), 640, 3);
   sheet(P, [{ dir: [0.7, 0.2, 0.7], center: [0, 1.3, 0], span: 0.75 }, { dir: [-0.7, 0.2, 0.7], center: [0, 1.3, 0], span: 0.75 }, { dir: [0.7, 0.1, 0.7], center: [0, 0.72, 0], span: 0.75 }, { dir: [-0.5, 0.1, 0.85], center: [0, 0.72, 0], span: 0.75 },
     { dir: [0.5, 0.35, 0.8], center: [0.06, 0.07, 0.12], span: 0.36 }, { dir: [0, 0, 1], center: [0.06, 0.07, 0.12], span: 0.36 }, { dir: [0.1, 1, 0.01], center: [0.06, 0.07, 0.12], span: 0.36 }, { dir: [0.3, 0.2, 1], center: [0.03, 0.92, 0.2], span: 0.3 }], join(dir, R.S.name + '-detail.png'), 600, 4);

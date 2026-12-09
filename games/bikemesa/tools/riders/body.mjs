@@ -235,3 +235,62 @@ export function ridePose(c = 0.6, fit = { hip: [-0.12, 0.84], shoulder: [0.2, 1.
     thighL: seg(hip, kl), shinL: seg(kl, pl), thighR: seg(hip, kr), shinR: seg(kr, pr),
     footL: { p: [pl[0], pl[1], 0.12], a: 0 }, footR: { p: [pr[0], pr[1], -0.12], a: 0 } };
 }
+
+/**
+ * The trunk's shape, per rider (s: the rider's spec; s.fit 'slim' or 'regular'). The base figure is a comic hero's: its
+ * ribcage as deep as it is wide (a barrel), its sides straight from the arm pit to the hip, its shoulders level from the
+ * neck out to the arm. This makes an ordinary athletic trunk of it, on the vertices the torso moves (by their weight):
+ *  - the chest and ribcage less deep, the front flattened more than the back;
+ *  - each slice of the trunk narrowed to a width that tapers from the chest to the waist (the slice keeps its round:
+ *    every point of it is drawn in by the same share, where the old way cut it flat at a limit);
+ *  - the shoulders sloping from the neck down to the arm.
+ * Heights, the bones and the limbs stay as they were.
+ */
+export function shapeTrunk(body, s) {
+  const slim = s.fit === 'slim', W = slim ? 0.885 : 1;
+  const n = body.w.length, wOf = (i, b) => (body.w[i].find((x) => x[0] === b) || [0, 0])[1];
+  // the trunk's half width at each height (1 cm slices of the skin's torso triangles)
+  const y0 = HIP_Y - 0.05, NS = 64, half = new Float64Array(NS);
+  for (let t = 0; t < body.idx.length; t += 3) {
+    const I = [body.idx[t], body.idx[t + 1], body.idx[t + 2]];
+    if (body.part[I[0]] !== 2 || (wOf(I[0], BI.torso) + wOf(I[1], BI.torso) + wOf(I[2], BI.torso)) / 3 < 0.5) continue;
+    for (const i of I) { const k = Math.round((body.pos[i * 3 + 1] - y0) / 0.01); if (k >= 0 && k < NS) half[k] = Math.max(half[k], Math.abs(body.pos[i * 3 + 2])); }
+  }
+  for (let k = 1; k < NS; k++) if (!half[k]) half[k] = half[k - 1];
+  // the half width wanted: the hips as they are, in to the waist, out over the ribs to the chest under the arm pits
+  const want = (y) => {
+    const h = y - HIP_Y;
+    const pts = [[0.1, 9], [0.18, 0.124], [0.3, 0.131], [0.4, 0.142], [0.46, 0.15]];
+    if (h <= pts[0][0] || h >= 0.5) return 9;
+    for (let k = 1; k < pts.length; k++) if (h <= pts[k][0]) { const a = pts[k - 1], b = pts[k], t = (h - a[0]) / (b[0] - a[0]); return a[1] === 9 ? lerp(half[idxOf(y)], b[1] * W, smooth(0, 1, t)) : lerp(a[1], b[1], t) * W; }
+    return lerp(0.15 * W, half[idxOf(y)], smooth(0.46, 0.5, h));
+  };
+  const idxOf = (y) => Math.max(0, Math.min(NS - 1, Math.round((y - y0) / 0.01)));
+  const ks = new Float64Array(NS);
+  for (let k = 0; k < NS; k++) ks[k] = clamp(want(y0 + k * 0.01) / (half[k] || 1), 0.6, 1);
+  // smoothed over a few centimetres, so no slice steps in from the next
+  const ksm = ks.map((_, k) => { let a = 0, m = 0; for (let q = -3; q <= 3; q++) { const j = k + q; if (j < 0 || j >= NS) continue; a += ks[j]; m++; } return a / m; });
+  const kz = (y) => { const f = (y - y0) / 0.01, k = Math.max(0, Math.min(NS - 2, Math.floor(f))), u = clamp(f - k); return lerp(ksm[k], ksm[k + 1], u); };
+  for (let i = 0; i < n; i++) {
+    const wt = wOf(i, BI.torso), wh = wOf(i, BI.head);
+    let [x, y, z] = [body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]];
+    if (wt > 0) {
+      // the depth: the ribcage and the chest, not the belly or the hips
+      const chest = smooth(HIP_Y + 0.17, HIP_Y + 0.33, y) * smooth(SHOULDER_Y + 0.1, SHOULDER_Y - 0.02, y), xc = 0.03;
+      const kx = x > xc ? 1 - 0.22 * chest : 1 - 0.1 * chest;
+      x = lerp(x, xc + (x - xc) * kx, wt);
+      z = lerp(z, z * kz(y), Math.min(1, wt * 1.6)); // (the flank's edge is part the arm's: drawn in all the same)
+    }
+    // the hero's deltoids made an ordinary shoulder's: drawn in toward the arm's line, most at the shoulder's point
+    const wu = wOf(i, BI.uarmL) + wOf(i, BI.uarmR);
+    if (wu > 0) {
+      const sz = z > 0 ? 1 : -1, cap = wu * smooth(SHOULDER_Y - 0.17, SHOULDER_Y - 0.04, y), kd = 1 - (slim ? 0.14 : 0.18) * cap;
+      x = lerp(x, -0.008 + (x + 0.008) * kd, 1); z = sz * 0.2 + (z - sz * 0.2) * kd;
+      if (y > SHOULDER_Y) y = SHOULDER_Y + (y - SHOULDER_Y) * (1 - 0.4 * cap);
+    }
+    // the shoulders slope: from the neck's side down to the arm's top, more the further out
+    const az = Math.abs(z), fall = 0.032 * smooth(0.035, 0.24, az) * smooth(SHOULDER_Y - 0.07, SHOULDER_Y + 0.04, y) * (1 - wh);
+    y -= fall;
+    body.pos[i * 3] = x; body.pos[i * 3 + 1] = y; body.pos[i * 3 + 2] = z;
+  }
+}
