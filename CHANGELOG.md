@@ -3,6 +3,11 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## v0.39.2
+
+- **Every game**: built on cartwheel engine v0.127.0 (from v0.126.5). Its fix: a Water3D keeps its surface object when a graphics preset change rebuilds it, where a game still holding the old one could write into freed memory. The engine's CHANGELOG lists each change. Its new Show controls setting belongs to the engine's own menus, which these games do not use, so their menus are as they were.
+- **Tests**: every game's release cart builds and passes its button prompt, key, art and version checks, and loads as a player's host runs it through romdev on GL and WebGPU with no missing program state, skipped draw or GPU error. No engine shader changed, so no program table did.
+
 ## v0.39.1
 
 - **Every game**: built on cartwheel engine v0.126.5 (from v0.126.3). Its fixes: a game that names more than 512 debug values no longer writes past the engine's table into its own state in a release cart (the table holds 1,024 now), and a native WebGPU build with triangle culling no longer crashes now and then. The engine's CHANGELOG lists each.
