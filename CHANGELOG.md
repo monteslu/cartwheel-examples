@@ -3,6 +3,11 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## v0.39.1
+
+- **Every game**: built on cartwheel engine v0.126.5 (from v0.126.3). Its fixes: a game that names more than 512 debug values no longer writes past the engine's table into its own state in a release cart (the table holds 1,024 now), and a native WebGPU build with triangle culling no longer crashes now and then. The engine's CHANGELOG lists each.
+- **Tests**: every game's cart surveyed for missing program states along Auto's whole ladder, the rungs between the presets included (High with shadows Medium, Medium with ambient occlusion off, Low with effects Very Low), from the start and switched both ways in play, on GL and WebGPU through romdev: no table lacks a state, so none changed; each game's self-playing cart (1200 frames) and its cart as a player's host runs it, on the release carts through romdev on GL and WebGPU, draw with no missing program state, skipped draw or GPU error; every _auto gate passes through romdev on GL, each with its control caught.
+
 ## v0.39.0
 
 - **Every game**: built on cartwheel engine v0.126.3 (from v0.92.0). What a player sees from it: the graphics start on Auto at High and step down where a machine is slower, unless the player picked a quality (a host that asks for a preset, such as a web player's setting, starts there instead); the graphics page no longer reads the press that opened it on a slow machine; the loading screen moves every frame and shows the seconds of a long stage; the engine's many rendering speedups since v0.92.0 (culling, the depth prepass, shadow cascades, screen-space reflections and occlusion, terrain layers in BC7 where the device samples it) and fixes (large WebGPU scenes, triangle culling in carts, held shadow maps). The engine's CHANGELOG lists each.
