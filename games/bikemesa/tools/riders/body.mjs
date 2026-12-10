@@ -304,4 +304,41 @@ export function shapeTrunk(body, s) {
     y -= fall;
     body.pos[i * 3] = x; body.pos[i * 3 + 1] = y; body.pos[i * 3 + 2] = z;
   }
+  if (s.belly || s.age) settle(body, s);
+}
+
+/**
+ * A grown man's middle years on the trunk (s.belly: metres the belly comes forward at most; s.age: 0 to 1):
+ *  - a small, soft belly under the navel and over the waistband, round across the front and easing into the flanks (the
+ *    sides fill out a little with it); the chest, the hips and the back as they were;
+ *  - the upper back a little rounder between the shoulder blades, the chest a touch lower and less proud.
+ * Only the torso's skin moves (by its weight), so the clothes made round the body follow it and the skinning is unchanged.
+ */
+function settle(body, s) {
+  const B = s.belly || 0, A = s.age || 0, xc = 0.03;
+  const wOf = (i, b) => (body.w[i].find((x) => x[0] === b) || [0, 0])[1];
+  for (let i = 0; i < body.w.length; i++) {
+    const wt = wOf(i, BI.torso);
+    if (wt <= 0) continue;
+    let [x, y, z] = [body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]];
+    const h = y - HIP_Y, az = Math.abs(z);
+    if (B) {
+      // fullest about the navel, gone by the ribs' bottom and half there at the waistband (it sits over the band)
+      const up = smooth(-0.01, 0.12, h) * smooth(0.33, 0.17, h), front = smooth(xc - 0.03, xc + 0.05, x);
+      const across = Math.exp(-((az / 0.1) ** 2.4));
+      x += B * up * front * across * wt;
+      // the flanks fill out a little with it, front of the middle more than behind
+      const flank = up * smooth(0.06, 0.12, az) * smooth(-0.06, 0.04, x);
+      z += Math.sign(z) * 0.22 * B * flank * wt;
+    }
+    if (A) {
+      // the upper back rounder: the shoulder blades' height out behind, eased into the neck and the small of the back
+      const back = smooth(xc - 0.02, xc - 0.09, x) * smooth(0.18, 0.34, h) * smooth(SHOULDER_Y + 0.06, SHOULDER_Y - 0.06, y) * smooth(0.16, 0.08, az);
+      x -= 0.007 * A * back * wt;
+      // the chest a touch lower and less proud
+      const chest = smooth(xc, xc + 0.06, x) * smooth(0.26, 0.36, h) * smooth(SHOULDER_Y - 0.02, SHOULDER_Y - 0.1, y);
+      x -= 0.004 * A * chest * wt; y -= 0.004 * A * chest * wt;
+    }
+    body.pos[i * 3] = x; body.pos[i * 3 + 1] = y; body.pos[i * 3 + 2] = z;
+  }
 }

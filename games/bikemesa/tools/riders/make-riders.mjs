@@ -43,10 +43,11 @@ const HAIR = [0.072, 0.072, 0.082];
 export const RIDERS = [
   { // a grown man: black T-shirt, khaki cargo shorts, white crew socks, black canvas shoes, a black cap worn backwards over
     // short black hair, a short dark-brown chin beard
-    name: 'r0', fit: 'sturdy', armOut: 0.016, girth: { arm: 0.89, leg: 0.94, torso: 1.03, hand: 0.9, neck: 0.94 },
+    // a little older than his build alone says (age: the face, the hairline and the upper back), a small belly (belly, m)
+    name: 'r0', fit: 'sturdy', age: 1, belly: 0.029, armOut: 0.016, girth: { arm: 0.89, leg: 0.94, torso: 1.03, hand: 0.9, neck: 0.94 },
     top: 'tee', bottom: 'shorts', bottomCol: [0.66, 0.58, 0.4], socks: true, shoeCol: [0.05, 0.05, 0.055], shoeWorn: [0.13, 0.13, 0.135],
     hairCol: HAIR, hair: { style: 'crop', thick: { top: 0.0055, side: 0.0055, back: 0.0055 }, roots: 0, edge: 690, wide: 0.0058, over: [0.002, 0.007], sweep: 0.25, gravity: 0.2 },
-    hairline: { front: 0.05, temple: 0.044, ear: 0.014, nape: 0.082, burn: 0.026, recede: 0.006 },
+    hairline: { front: 0.05, temple: 0.044, ear: 0.014, nape: 0.082, burn: 0.026, recede: 0.0095 },
     cap: true, beardCol: [0.2, 0.135, 0.095], face: 'man', shirtTint: [0.07, 0.07, 0.075] },
   { // the slim one: the player's T-shirt (red in the first seat), darker khaki cargo shorts, white socks, brown shoes,
     // black medium-length hair
@@ -65,7 +66,7 @@ export const RIDERS = [
 
 // ── the faces: the base's head, eased from its hero's scowl into three people of one family ──
 const G3 = (p, c, w) => Math.exp(-(((p[0] - c[0]) / w[0]) ** 2) - ((p[1] - c[1]) / w[1]) ** 2 - ((p[2] - c[2]) / w[2]) ** 2);
-function faceFn(kind, K) {
+function faceFn(kind, K, age = 0) {
   // landmarks on the base's head in the rest pose
   const eyeY = HEAD_Y - 0.015, mouth = [0.105, HEAD_Y - 0.082, 0], chin = [0.095, HEAD_Y - 0.125, 0], nose = [0.123, HEAD_Y - 0.055, 0];
   const young = kind === 'boy' ? 1 : kind === 'teen' ? 0.55 : 0;
@@ -77,10 +78,20 @@ function faceFn(kind, K) {
     for (const s of [1, -1]) {
       const g = G3(p, [mouth[0] - 0.008, mouth[1], s * 0.028], [0.024, 0.016, 0.017]); p[1] += 0.0046 * g; p[0] -= 0.0016 * g; p[2] += s * 0.0018 * g;
       const ch = G3(p, [0.092, eyeY - 0.042, s * 0.046], [0.026, 0.022, 0.026]); p[1] += (0.0032 - 0.001 * young) * ch; p[0] += (0.0026 - 0.0008 * young) * ch;
-      const ul = G3(p, [0.097, eyeY + 0.0085, s * 0.034], [0.012, 0.0045, 0.016]); p[1] += 0.0023 * ul;
+      const ul = G3(p, [0.097, eyeY + 0.0085, s * 0.034], [0.012, 0.0045, 0.016]); p[1] += 0.0023 * (1 - 0.45 * age) * ul;
       const ll = G3(p, [0.095, eyeY - 0.009, s * 0.034], [0.012, 0.005, 0.016]); p[1] += 0.0005 * ll;
     }
     { const g = G3(p, [mouth[0], mouth[1] - 0.004, 0], [0.02, 0.008, 0.012]); p[1] -= 0.0012 * g; } // the lower lip's middle stays: the line curves
+    if (age) {
+      // a few years more: the cheeks settled a little lower (the line from the nose to the mouth's corner deeper), soft
+      // fullness under the eyes, the jaw's corners and under the chin a little heavier; the features themselves as they were
+      for (const s of [1, -1]) {
+        const ch = G3(p, [0.088, eyeY - 0.05, s * 0.048], [0.022, 0.024, 0.024]); p[1] -= 0.003 * age * ch; p[0] += 0.0008 * age * ch;
+        const bag = G3(p, [0.093, eyeY - 0.017, s * 0.034], [0.01, 0.005, 0.014]); p[0] += 0.0011 * age * bag; p[1] -= 0.0006 * age * bag;
+        const jw = G3(p, [0.05, eyeY - 0.1, s * 0.058], [0.03, 0.018, 0.022]); p[1] -= 0.003 * age * jw; p[2] += s * 0.002 * age * jw;
+      }
+      const dw = G3(p, [0.06, HEAD_Y - 0.135, 0], [0.032, 0.014, 0.04]); p[1] -= 0.0035 * age * dw; p[0] += 0.002 * age * dw;
+    }
     if (young) {
       // a younger face: a lighter jaw and chin, a shorter lower face, a smaller nose, fuller cheeks, no heavy brow
       const low = smooth(eyeY - 0.02, eyeY - 0.1, p[1]) * smooth(-0.04, 0.03, p[0]);
@@ -222,7 +233,7 @@ async function build(ri, sheetDir) {
   setBuild(S);
   const body = buildBody({ girth: S.girth });
   // the face and the brows, on the head's own vertices
-  const K0 = skullOf(body.marks), ff = faceFn(S.face, K0), bf = browFn(S.face);
+  const K0 = skullOf(body.marks), ff = faceFn(S.face, K0, S.age || 0), bf = browFn(S.face);
   for (let i = 0; i < body.w.length; i++) {
     const wh = (body.w[i].find((x) => x[0] === BI.head) || [0, 0])[1];
     if (wh <= 0) continue;
@@ -358,6 +369,14 @@ async function build(ri, sheetDir) {
       for (const s of [1, -1]) { const g = G3(p, [0.092, HEAD_Y - 0.012, s * 0.033], [0.014, 0.012, 0.02]); c = c.map((x) => x * (1 - 0.1 * g)); }
       const gn = G3(p, [0.11, HEAD_Y - 0.068, 0], [0.012, 0.006, 0.014]); c = c.map((x) => x * (1 - 0.25 * gn));
       const hl = p[1] - line(p); if (hl > -0.02) c = c.map((x) => x * lerp(1, 0.4, smooth(-0.02, 0.008, hl) ** 1.5));
+      if (S.age) {
+        // the age in the skin: a faint shade under the eyes and along the fold from the nose to the mouth's corners
+        for (const s of [1, -1]) {
+          const u = G3(p, [0.094, HEAD_Y - 0.035, s * 0.033], [0.008, 0.0045, 0.013]); c = c.map((x) => x * (1 - 0.2 * S.age * u));
+          const t = clamp((HEAD_Y - 0.052 - p[1]) / 0.03), fold = Math.exp(-(((s * p[2] - lerp(0.025, 0.036, t)) / 0.0045) ** 2)) * smooth(0, 0.15, t) * smooth(1, 0.8, t) * smooth(0.075, 0.09, p[0]);
+          c = c.map((x) => x * (1 - 0.22 * S.age * fold));
+        }
+      }
       if (S.face === 'man') { const jaw = smooth(HEAD_Y - 0.075, HEAD_Y - 0.1, p[1]) * smooth(0.0, 0.05, p[0]) + 0.6 * G3(p, [0.11, HEAD_Y - 0.075, 0], [0.02, 0.008, 0.03]); c = c.map((x, k) => x * (1 - [0.2, 0.17, 0.12][k] * clamp(jaw))); }
     }
     const ao = clamp(F.full([p[0] + n[0] * 0.012, p[1] + n[1] * 0.012, p[2] + n[2] * 0.012]) / 0.012);
