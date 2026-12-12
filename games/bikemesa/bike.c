@@ -136,6 +136,7 @@ typedef struct bk {
   bool air_leaned;
   int hop_cool, hop_phase, hop_buf; /* ticks until the next hop; the hop's second beat; a press waiting for both wheels */
   float crank, prev_crank, effort, compression, compression_speed, prev_compression;
+  float pedal_angle, prev_pedal_angle, brace, prev_brace;
   cw_vec2 v_pre;             /* the frame's velocity before this half step (contact severity) */
   float loop_t;              /* 0..1 round the loop being ridden (0: not in one) */
 } bk;
@@ -577,7 +578,8 @@ void bike_spawn(float x, float y, float v0) {
   B.j_front = axle(B.front, FRONT_AXLE);
   int hops = B.st.hops, loops = B.st.loops; /* the ride's hops and loops count on through respawns (a new track's world starts at 0) */
   memset(&B.st, 0, sizeof B.st);
-  B.prev_crank = B.crank;
+  B.prev_crank = B.prev_pedal_angle = B.pedal_angle = B.crank;
+  B.brace = B.prev_brace = 0;
   B.effort = B.compression = B.prev_compression = B.compression_speed = 0;
   B.st.hops = hops;
   B.st.loops = loops;
@@ -1564,6 +1566,34 @@ static void bike_pre(const bike_input *in, bool *air_out) {
   }
 }
 
+/* Chain drives freewheel. Keep the simulation crank for crash anchors
+ * and the motor, but let the rider shift up at speed and stand on level
+ * pedals over a jump. A front-wheel crank has no such freedom. */
+static void pedal_pose(void) {
+  if (DIRECT) return;
+  B.prev_pedal_angle = B.pedal_angle;
+  B.prev_brace = B.brace;
+  float step = B.crank - B.prev_crank;
+  /* Two frames of separation are common on rough ground. Respect the
+   * player's reverse spin in the air, too. */
+  bool jump = B.st.air_ticks > 2 && step <= 0;
+  B.brace += (jump ? .19f : .24f) * ((jump ? 1 : 0) - B.brace);
+  if (jump) {
+    /* End the stroke at the nearer horizontal with a forward bias.
+     * Both left-leading and right-leading landings are possible. */
+    float error = .5f*cw_wrap_angle(2*(B.pedal_angle - .56f)) + .56f;
+    step = cw_clampf(-.24f*error, -.21f, .12f);
+  } else if (step < -9.0f/TICK_HZ) {
+    /* Smoothly approach 115 rpm in top gear. */
+    float excess = -step*TICK_HZ - 9;
+    step = -(9 + 3*excess/(3 + excess))/TICK_HZ;
+  }
+  /* Take the first stroke gradually while the legs are absorbing the
+   * landing. Keep backpedalling responsive. */
+  if (!jump && step < 0) step *= 1 - B.brace;
+  B.pedal_angle += step;
+}
+
 /* and after: a fall into a gap, the ragdoll, the measurements */
 static void bike_post(bool air) {
   bike_state *s = &B.st;
@@ -1647,6 +1677,7 @@ static void bike_post(bool air) {
   s->vx = v.x;
   s->vy = v.y;
   s->crank = B.crank;
+  pedal_pose();
   /* Momentum holds the rider to the inverted road. A slow bike loses that
    * contact and enters the ordinary 3D wipeout at its rolled world pose. */
   if (s->alive && T->corkscrew_count) for (int i = 0; i < T->corkscrew_count; i++) {
@@ -1844,11 +1875,12 @@ static void bike_pose_sample(float alpha, bike_pose *out, bool animate) {
   out->rear = cw_body2d_interpolated(B.rear, alpha);
   out->front = cw_body2d_interpolated(B.front, alpha);
   out->crank = DIRECT ? cw_wrap_angle(cw_rot2_angle(out->front.q)-cw_rot2_angle(out->frame.q)) : B.crank;
-  if (animate && !DIRECT) out->crank = B.prev_crank + alpha * (B.crank - B.prev_crank);
+  if (animate && !DIRECT) out->crank = B.prev_pedal_angle + alpha * (B.pedal_angle - B.prev_pedal_angle);
   out->lean = B.st.lean_shown;
   out->hands_free = B.pose_amt > .01f && B.pose_kind == POSE_NO_HANDS;
   out->feet_free = B.pose_amt > .01f && (B.pose_kind == POSE_NO_FEET || B.pose_kind == POSE_SUPERMAN);
   float L = out->lean;
+  float brace = animate ? (B.prev_brace + alpha*(B.brace - B.prev_brace)) * (1 - B.pose_amt) : 0;
   cw_vec2 hip = { HIP.x - 0.1f * L, HIP.y - 0.02f * cw_clampf(L, 0, 1) };
   cw_vec2 sh = { SHOULDER.x + 0.18f * L, SHOULDER.y - 0.12f * cw_clampf(L, 0, 1) + 0.04f * cw_clampf(-L, 0, 1) };
   cw_vec2 bars = B.fit.bars;
@@ -1860,11 +1892,14 @@ static void bike_pose_sample(float alpha, bike_pose *out, bool animate) {
     float impact = cw_clampf(B.prev_compression + alpha * (B.compression - B.prev_compression), 0, 1);
     out->drive = B.effort * cc * (1 - B.pose_amt);
     float stroke = B.effort * (.5f + cs * cc);
-    float bend = .054f * stroke + .153f * impact;
+    /* Clear the saddle and fold at the hips. As the arms take the
+     * landing the original compression spring replaces this tuck. */
+    float bend = .054f * stroke + .153f * impact + .33f * brace;
     float sn, co;
     cw_sincos(bend, &sn, &co);
     float dx = sh.x - hip.x, dy = sh.y - hip.y;
-    hip.y -= .016f * impact;
+    hip.x += .035f * brace;
+    hip.y += .092f * brace - .016f * impact;
     sh = (cw_vec2){ hip.x + dx*co + dy*sn, hip.y + dy*co - dx*sn };
   }
   cw_vec2 pedal_l = { 0.17f * cc, 0.17f * cs }, pedal_r = { -0.17f * cc, -0.17f * cs };
@@ -1895,7 +1930,10 @@ static void bike_pose_sample(float alpha, bike_pose *out, bool animate) {
      * around that contact and fade out as a trick lifts the shoes. */
     float contact = B.pose_kind == POSE_NO_HANDS ? 1 : 1 - a;
     for (int side = 0; side < 2; side++) {
-      float angle = contact * (-.108f + (side ? -1 : 1) * (.15f*cc + .076f*cs));
+      float lead = side ? -1 : 1;
+      float stroke = -.108f + lead * (.15f*cc + .076f*cs);
+      /* Drop the front heel and angle the rear toe into its pedal. */
+      float angle = contact * (stroke + brace*(.14f*lead*cc - stroke));
       out->ankle[side] = angle;
       float sn, co;
       cw_sincos(angle, &sn, &co);
@@ -1903,6 +1941,19 @@ static void bike_pose_sample(float alpha, bike_pose *out, bool animate) {
       ankle->x -= .105f * sn + .092f * contact * co;
       ankle->y += .105f * (co - 1) - .092f * contact * sn;
     }
+  }
+  if (animate && !DIRECT && !out->feet_free) {
+    /* The lower foot limits how far the hips can rise. Keep a small
+     * bend in the knee even at full extension, through takeoff too. */
+    float reach = 2*bike_leg_length(B.model) - .008f;
+    float top = hip.y;
+    for (int side = 0; side < 2; side++) {
+      cw_vec2 foot = side ? pedal_r : pedal_l;
+      float dx = hip.x-foot.x;
+      top = fminf(top, foot.y + sqrtf(fmaxf(0, reach*reach - dx*dx)));
+    }
+    sh.y -= hip.y-top;
+    hip.y = top;
   }
   cw_vec2 knee_l, knee_r, elbow;
   two_bone(hip, pedal_l, bike_leg_length(B.model), bike_leg_length(B.model), 1, &knee_l);
@@ -1913,7 +1964,10 @@ static void bike_pose_sample(float alpha, bike_pose *out, bool animate) {
   out->limb[RAG_TORSO] = seg(F, hip, sh);
   cw_vec2 head_at = { sh.x + 0.1f + 0.04f * L, sh.y + 0.25f - 0.03f * cw_clampf(L, 0, 1) };
   head_at.y -= 0.08f;
-  out->limb[RAG_HEAD] = (cw_xform2){ xpt(F, head_at), F.q };
+  /* Spot the landing rather than following the front wheel skyward. */
+  cw_rot2 gaze = F.q;
+  if (brace > .001f) gaze = cw_rot2_from_angle(cw_rot2_angle(F.q) - brace*(.22f + .52f*F.q.s));
+  out->limb[RAG_HEAD] = (cw_xform2){ xpt(F, head_at), gaze };
   out->cap = (cw_xform2){ xpt(F, (cw_vec2){ head_at.x - 0.005f, head_at.y + 0.025f }), F.q };
   out->limb[RAG_UARM_L] = seg(F, sh, elbow);
   out->limb[RAG_FARM_L] = seg(F, elbow, bars);
