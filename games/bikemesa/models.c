@@ -280,7 +280,7 @@ static void make_mats(mats *m) {
   m->shirt->color = jeans_rider() ? lin(.035f,.035f,.04f) :
                     slim_rider() && rider_ix == 0 ? lin(0.85f, 0.11f, 0.095f) : lin(SHIRT[rider_ix][0], SHIRT[rider_ix][1], SHIRT[rider_ix][2]);
   m->shirt->roughness = 0.9f;
-  m->shirt->sheen = 1;
+  m->shirt->sheen = 0.63f;
   m->shirt->sheen_color = lin(0.38f, 0.38f, 0.42f);
   m->shirt->sheen_roughness = 0.6f;
   m->shirt->vertex_colors = true;
@@ -297,8 +297,8 @@ static void make_mats(mats *m) {
    * subsurface glow */
   m->skin = t3_mesh_physical_material_new(0xffffff);
   m->skin->color = lin(0.62f, 0.416f, 0.27f);
-  m->skin->roughness = 0.5f;
-  m->skin->sheen = 0.55f;
+  m->skin->roughness = 0.61f;
+  m->skin->sheen = 0.27f;
   m->skin->sheen_color = lin(0.95f, 0.55f, 0.4f);
   m->skin->sheen_roughness = 0.45f;
   m->skin->specular_intensity = 0.6f;

@@ -9,7 +9,7 @@ export const MATS = ['skin', 'shirt', 'bottoms', 'gear', 'hair', 'haircard', 'ey
 const srgb8 = (x) => { const c = Math.min(1, Math.max(0, x)); return Math.round((c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055) * 255); };
 // in play a rider is a hundred or so pixels tall: each piece in as few triangles as keep its outline and its folds at that size
 // (pieces not named are kept whole: the brows; the cards are the ones along the hair's edge)
-const PLAY_ERR = { shirt: 0.0028, sleeves: 0.004, bottoms: 0.0035, socks: 0.006, shoeL: 0.005, shoeR: 0.005, cap: 0.005, skin: 0.004, hair: 0.004, beard: 0.003, browhair: 0.0015 };
+const PLAY_ERR = { shirt: 0.0019, sleeves: 0.0023, bottoms: 0.0035, socks: 0.006, shoeL: 0.005, shoeR: 0.005, cap: 0.0028, skin: 0.00145, hair: 0.0021, beard: 0.0016, browhair: 0.0015 };
 const PLAY_W = [0.03, 0.03, 0.03, 0.12, 0.12, 0.12]; // the shading in the colours counts for less there than the shape
 const FAR_ERR = { shirt: 0.007, sleeves: 0.007, bottoms: 0.007, socks: 0.006, shoeL: 0.004, shoeR: 0.004, hair: 0.006, beard: 0.004, browhair: 0.001, cap: 0.005, skin: 0.004, brows: 0.002 };
 /** the same surface in fewer triangles, each kept vertex with the weights it had */
