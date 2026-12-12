@@ -6,6 +6,7 @@ carts and desktop and Android builds are on its GitHub release. Entries name the
 ## v0.40.0
 
 - **Bike Mesa** riders have new facial and limb details, relaxed hands and planted feet on the selection screen. Their ankles follow the pedals, their shoulders shift with effort, and their arms flex on landing. On jumps, riders on chain-driven bikes level the pedals before resuming the stroke.
+- **Every game**: The examples build against Cartwheel Engine v0.127.3 (from v0.127.0). The engine places objects kept on the drawn ground faster (Bike Mesa scatters its plants this way), fixes instanced models whose geometry or instance data is swapped, and fixes triangle culling on WebGPU for geometries that share an index. The engine's CHANGELOG lists each change.
 
 ## v0.39.2
 
