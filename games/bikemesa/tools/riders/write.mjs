@@ -97,6 +97,13 @@ export async function writeRider(R, path, boxUV) {
   for (const m of R.made) { if (m.mat === 'haircard') continue; const c = await coarser(m.whole ? { ...m.whole } : m, FAR_ERR[m.name] ?? 0.005); far.push({ ...c, mat: m.mat }); }
   const fj = join(far); bufs.push(pack(255, 1, fj)); count++;
   const head = Buffer.alloc(8); head.write('BMR1', 0, 'latin1'); head.writeUInt32LE(count, 4);
-  writeFileSync(path, Buffer.concat([head, ...bufs]));
+  const hands = Buffer.alloc(8 + R.hands.length * 28);
+  hands.write('HND1'); hands.writeUInt32LE(R.hands.length, 4);
+  let at = 8;
+  for (const {index, offset, normal} of R.hands) {
+    hands.writeUInt32LE(index, at); at += 4;
+    for (const x of [...offset, ...normal]) { hands.writeFloatLE(x, at); at += 4; }
+  }
+  writeFileSync(path, Buffer.concat([head, ...bufs, hands]));
   console.log(`${R.S.name}: ${path} close ${near} triangles, play ${play}, far ${fj.idx.length / 3}, ${count} meshes`);
 }

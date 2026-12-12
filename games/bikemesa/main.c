@@ -1309,6 +1309,7 @@ static void camera_frame(double alpha) {
   float stunt_view = G.state == GS_RIDE ? stunt_camera_weight(G.t, at.x, NULL) : 0;
   t3_vec3 eye = { at.x - d * 0.16f, at.y + d * (city_view ? .18f : .36f - .18f * cork_view - .13f * stunt_view), at.z + d };
   if(NRID==1&&G.t&&!strcmp(G.t->theme,"nightburbs")&&(G.state==GS_RIDE||G.state==GS_COUNT))eye.y=at.y+d*(.12f-.195f*cw_smoothstep(13,18,d));
+  if (G.state == GS_CHARACTER && NRID == 1 && G.slot[0] == SLOT_RIDER) eye.y = at.y + d*.16f;
   if (getenv("BIKEMESA_CAM_34")) eye = (t3_vec3){ at.x - d * 0.75f, at.y + d * 0.5f, d * 0.7f }; /* dev aid: a three-quarter view from ahead */
   if (getenv("BIKEMESA_CAM_TOP")) eye = (t3_vec3){ at.x, at.y + 16, 0.5f }; /* dev aid: from above */
   if (getenv("BIKEMESA_CAM_WIDE")) { /* dev aid: pulled back and level, the distant land in view */
@@ -1355,6 +1356,7 @@ static void replay_pose(int i, float f, bike_pose *out) {
   out->steering = a->steering + (b->steering-a->steering)*t;
   if (a->ragdoll != b->ragdoll) return;
   out->crank = a->crank + cw_wrap_angle(b->crank - a->crank) * t;
+  out->drive = a->drive + (b->drive - a->drive) * t;
   out->lean = a->lean + (b->lean - a->lean) * t;
   for (int side = 0; side < 2; side++)
     out->ankle[side] = a->ankle[side] + (b->ankle[side] - a->ankle[side]) * t;
@@ -1459,23 +1461,47 @@ static void view_hook(int view, void *u) {
     }
 }
 
+static float preview_angle(int i, float tick) {
+  /* Hold the rider near face-on through the first button press. */
+  return G.slot[i] == SLOT_RIDER ? -1.77f + tick*.011f : -1.45f + tick*.014f;
+}
+
 /* A relaxed standing pose for the rider-only selection step. */
-static void person_preview_pose(int i,bike_pose *p) {
-  if(G.state!=GS_CHARACTER||G.slot[i]!=SLOT_RIDER)return;
-  float x=p->frame.p.x,y=track_height_at(x,NULL),leg=bike_leg_length(G.bike[i]);
-  float hip=y+2*leg+.10f,shoulder=hip+.52f;
-  p->ragdoll=false;p->steering=0;p->lean=0;
-  p->frame=(cw_xform2){{x,y},cw_rot2_from_angle(0)};
-  p->limb[RAG_TORSO]=(cw_xform2){{x,hip},cw_rot2_from_angle(1.5707963f)};
-  p->limb[RAG_HEAD]=(cw_xform2){{x,shoulder+.22f},cw_rot2_from_angle(0)};
-  p->cap=(cw_xform2){{x-.005f,shoulder+.245f},cw_rot2_from_angle(0)};
-  for(int side=0;side<2;side++) {
-    int ua=side?RAG_UARM_R:RAG_UARM_L,fa=side?RAG_FARM_R:RAG_FARM_L;
-    int th=side?RAG_THIGH_R:RAG_THIGH_L,sn=side?RAG_SHIN_R:RAG_SHIN_L;
-    p->limb[ua]=(cw_xform2){{x,shoulder},cw_rot2_from_angle(-1.65f)};
-    p->limb[fa]=(cw_xform2){{x-.024f,shoulder-.299f},cw_rot2_from_angle(-1.40f)};
-    p->limb[th]=(cw_xform2){{x,hip},cw_rot2_from_angle(-1.5707963f)};
-    p->limb[sn]=(cw_xform2){{x,hip-leg},cw_rot2_from_angle(-1.5707963f)};
+static void person_preview_pose(int i, bike_pose *p, float tick) {
+  if (G.state != GS_CHARACTER || G.slot[i] != SLOT_RIDER) return;
+  int rider = G.chr[i];
+  float x = p->frame.p.x, y = track_height_at(x,NULL), leg = bike_leg_length(G.bike[i]);
+  float breath = cw_sin(tick * (.027f + .003f*rider) + 1.8f*rider);
+  float shift = cw_sin(tick*.018f + rider);
+  float hx = x - .024f + .012f*shift, foot = y + .096f;
+  float hip = foot + 2*leg - .019f + .002f*shift;
+  cw_rot2 back = cw_rot2_from_angle(1.54f + .022f*rider + .016f*breath);
+  float sx = hx + .52f*back.c, sy = hip + .52f*back.s + .005f*breath;
+  cw_rot2 chin = cw_rot2_from_angle(.036f - .03f*rider - .025f*breath + .021f*shift);
+  p->ragdoll = false;
+  p->steering = p->lean = 0;
+  p->frame = (cw_xform2){{x,y}, cw_rot2_from_angle(0)};
+  p->limb[RAG_TORSO] = (cw_xform2){{hx,hip}, back};
+  p->limb[RAG_HEAD] = (cw_xform2){{sx+.026f,sy+.22f}, chin};
+  p->cap = (cw_xform2){{sx+.026f-.005f*chin.c-.025f*chin.s,sy+.22f-.005f*chin.s+.025f*chin.c}, chin};
+  for (int side=0; side<2; side++) {
+    int ua = side ? RAG_UARM_R : RAG_UARM_L, fa = side ? RAG_FARM_R : RAG_FARM_L;
+    int th = side ? RAG_THIGH_R : RAG_THIGH_L, sn = side ? RAG_SHIN_R : RAG_SHIN_L;
+    float lead = (side == (rider == 1)) ? 1 : -1;
+    cw_rot2 upper = cw_rot2_from_angle(-1.68f - lead*(.115f+.025f*shift) - .02f*breath);
+    cw_rot2 lower = cw_rot2_from_angle(-1.32f - .16f*lead - .044f*breath);
+    p->limb[ua] = (cw_xform2){{sx,sy}, upper};
+    p->limb[fa] = (cw_xform2){{sx+.30f*upper.c,sy+.30f*upper.s}, lower};
+
+    /* Keep the soles still as the rider shifts weight. The knee is the
+     * forward intersection of two circles centred on hip and ankle. */
+    float fx = x + lead*(rider == 1 ? .088f : .115f);
+    float dx = fx - hx, drop = hip - foot, d2 = dx*dx + drop*drop;
+    float k = sqrtf(fmaxf(0, leg*leg/d2 - .25f));
+    float kx = (hx+fx)*.5f + drop*k, ky = (hip+foot)*.5f + dx*k;
+    p->limb[th] = (cw_xform2){{hx,hip}, cw_rot2_from_angle(cw_atan2(ky-hip,kx-hx))};
+    p->limb[sn] = (cw_xform2){{kx,ky}, cw_rot2_from_angle(cw_atan2(foot-ky,fx-kx))};
+    p->ankle[side] = 0;
   }
 }
 
@@ -1483,6 +1509,7 @@ static void frame_hook(cw_tree *t, double alpha, void *u) {
   (void)t;
   (void)u;
   bike_pose p;
+  float preview_tick = (float)G.state_ticks + (float)alpha;
   views_riders(); /* one rider too: its play meshes in a race, its close ones on the pick screen, never both at once */
   if (G.state == GS_REPLAY) {
     contact_begin(); /* none in a replay */
@@ -1508,10 +1535,10 @@ static void frame_hook(cw_tree *t, double alpha, void *u) {
       P->live.z = rider_z(i);
       P->live.steering = rider_steering(i);
       if(i==0) dbg_steering=P->live.steering;
-      person_preview_pose(i,&P->live);
+      person_preview_pose(i,&P->live,preview_tick);
       models_sync_rider(i, &P->live, P->live.z);
       if (P->replay_t <= 0 && G.state != GS_CHARACTER) contact_add(i, &P->live, P->live.z);
-      if (G.state == GS_CHARACTER) models_turntable(i, -1.45f + G.state_ticks * 0.014f, P->live.frame.p.x + (G.slot[i]==SLOT_RIDER?0:G.bike[i]==BIKE_DJ?.40f:G.bike[i]==BIKE_BIGWHEEL?-.35f:.05f));
+      if (G.state == GS_CHARACTER) models_turntable(i, preview_angle(i, preview_tick), P->live.frame.p.x + (G.slot[i]==SLOT_RIDER?0:G.bike[i]==BIKE_DJ?.40f:G.bike[i]==BIKE_BIGWHEEL?-.35f:.05f));
       if (P->replay_t > 0) {
         replay_pose(i, replay_tick(P, alpha), &P->replay);
         deer_pose deer[DEER_CROSSINGS];
@@ -1538,12 +1565,12 @@ static void frame_hook(cw_tree *t, double alpha, void *u) {
   dbg_crank=p.crank;
   p.steering = rider_steering(0);
   dbg_steering=p.steering;
-  person_preview_pose(0,&p);
+  person_preview_pose(0,&p,preview_tick);
   models_sync_rider(0, &p, rider_z(0));
   contact_begin();
   if (G.state != GS_CHARACTER) contact_add(0, &p, rider_z(0));
   contact_end();
-  if (G.state == GS_CHARACTER) models_turntable(0, -1.45f + G.state_ticks * 0.014f, p.frame.p.x + (G.slot[0]==SLOT_RIDER?0:G.bike[0]==BIKE_DJ?.40f:G.bike[0]==BIKE_BIGWHEEL?-.35f:.05f));
+  if (G.state == GS_CHARACTER) models_turntable(0, preview_angle(0, preview_tick), p.frame.p.x + (G.slot[0]==SLOT_RIDER?0:G.bike[0]==BIKE_DJ?.40f:G.bike[0]==BIKE_BIGWHEEL?-.35f:.05f));
   view_frame((float)alpha);
   camera_frame(alpha);
   view_stream(&G.camera,1);

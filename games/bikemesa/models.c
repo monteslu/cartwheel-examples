@@ -871,6 +871,7 @@ static void skin_build(void) {
   if (rider_bytes && rider_size > 8 && !memcmp(rider_bytes, "BMR1", 4)) {
     const uint8_t *at = rider_bytes + 8, *end = rider_bytes + rider_size;
     uint32_t count;
+    t3_geometry *standing_skin = NULL;
     memcpy(&count, rider_bytes + 4, 4);
     t3_color tint[RM_COUNT];
     for (int k = 0; k < RM_COUNT; k++) tint[k] = rider_mats[k]->color;
@@ -884,10 +885,29 @@ static void skin_build(void) {
         at = was;
         far_rider = rider_geometry(&at, end, bone_ix, leg, tint, &mi, &lod);
       } else if (mi < RM_COUNT && M.near_n < (int)CW_ARRAY_LEN(M.near_mesh)) {
+        if (!lod && mi == RM_SKIN && person_only[rider_ix]) standing_skin = g;
         M.near_lod[M.near_n] = lod == 2 ? 2 : 1; /* the file's close meshes, and the same in fewer triangles for play */
         M.near_mesh[M.near_n++] = skin_mesh(g, rider_mats[mi], sk, NULL);
       }
       else t3_release(g);
+    }
+    /* Apply the optional relaxed hand shape once, before the close mesh
+     * uploads. On the bike all three levels keep their original grip. */
+    if (standing_skin && end-at >= 8 && !memcmp(at, "HND1", 4)) {
+      uint32_t n;
+      memcpy(&n, at+4, 4);
+      at += 8;
+      t3_attribute *xyz = standing_skin->attributes[T3_ATTR_POSITION];
+      float *pos = xyz->array, *normal = standing_skin->attributes[T3_ATTR_NORMAL]->array;
+      for (uint32_t j=0; j<n && end-at>=28; j++,at+=28) {
+        uint32_t v;
+        float offset[3];
+        memcpy(&v, at, 4);
+        if (v >= (uint32_t)xyz->count) continue;
+        memcpy(offset, at+4, sizeof offset);
+        for (int k=0; k<3; k++) pos[3*v+k] += offset[k];
+        memcpy(normal+3*v, at+16, sizeof offset);
+      }
     }
   }
   /* far: everything in one, each part in its material's colour */
@@ -1236,7 +1256,7 @@ static void riding_elbows(const bike_pose *p, int rider) {
     float len = sqrtf(delta.x*delta.x + delta.y*delta.y + delta.z*delta.z);
     if (len < .05f) continue;
     t3_vec3 axis = { delta.x/len, delta.y/len, delta.z/len };
-    t3_quat twist = t3_quat_from_axis_angle(axis, -sign*swivel);
+    t3_quat twist = t3_quat_from_axis_angle(axis, -sign*swivel + .105f*p->drive);
     for (int j = 0; j < 2; j++) {
       t3_object *bone = M.limb[j ? fa : ua];
       t3_vec3 v = neck_rot(twist, (t3_vec3){ bone->position.x-shoulder.x, bone->position.y-shoulder.y, -shoulder.z });
@@ -1337,6 +1357,14 @@ static void models_sync_rider_(const bike_pose *p, float z) {
   if (M.cap) put(M.cap, p->cap);
   int seat = (int)(Mc-MS);
   if (!person_only[seat]) {
+    /* Counterbalance the loaded pedal. Roll the chest about the hips,
+     * let the neck follow part way, and keep both grips planted. */
+    if (p->drive != 0) {
+      t3_object *torso = M.limb[RAG_TORSO], *head = M.limb[RAG_HEAD];
+      t3_quat roll = t3_quat_from_axis_angle((t3_vec3){p->frame.q.c,p->frame.q.s,0}, .039f*p->drive);
+      t3_object_set_quaternion(torso, t3_quat_multiply(roll, torso->quaternion));
+      head->position.z += .016f*p->drive;
+    }
     riding_gaze(p, selected_character[seat]);
     if (!M.cargo && !M.fork) riding_elbows(p, selected_character[seat]);
     dj_hands(p);

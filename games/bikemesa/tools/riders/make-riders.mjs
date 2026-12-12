@@ -21,7 +21,8 @@
 // File: "BMR1", u32 mesh count, then per mesh: u32 material (write.mjs MATS), u32 lod (0 close, 2 play, 1 far), u32 vertices, u32 indices,
 // float32 positions (3), float32 normals (3), float32 uvs (2), u8 colours (4: sRGB r g b, material), u8 joints (4),
 // u8 weights (4, summing to 255), u32 indices. The far mesh is the whole rider in one (its colours' fourth byte names
-// each vertex's material, for models.c to tint).
+// each vertex's material, for models.c to tint). An optional HND1 trailer stores sparse open-hand overrides for the
+// standing figure. Its count and each vertex index are u32, followed per vertex by float32 xyz offsets and a new normal.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -427,9 +428,24 @@ async function build(ri, sheetDir) {
   }
   made.push({ name: 'eyes', mat: 'eye', ...eyeM, uv: new Array((eyeM.pos.length / 3) * 2).fill(0) });
   made.push({ name: 'skin', mat: 'skin', ...skinM }, { name: 'brows', mat: 'hair', ...hairM, uv: Array.from({ length: (hairM.pos.length / 3) * 2 }, (_, i) => (i % 2 ? 0.2 : hairM.pos[(i >> 1) * 3 + 1] / 0.02)) });
+  // A second bend of the same finger bones, with each fingertip hanging
+  // a little closer to the palm than its neighbour. Reuse the topology.
+  const open = buildBody({ girth: S.girth,
+    fingers: { index: [.13,.23,.15], middle: [.17,.30,.18], ring: [.22,.35,.21], pinky: [.29,.41,.24] },
+    thumb: { swing: .48, curl: [.08,.16,.13] } });
+  shapeTrunk(open, S);
+  open.nrm = smoothNormals(open.pos, open.idx, open.src);
+  const hands = [];
+  for (let i = 0; i < body.w.length; i++) {
+    if (body.part[i] !== 2 || remap[i] < 0 ||
+        !body.w[i].some(([b, w]) => (b === BI.farmL || b === BI.farmR) && w > .95)) continue;
+    const offset = sub(open.pos.slice(i*3, i*3+3), body.pos.slice(i*3, i*3+3));
+    if (len(offset) > .00001)
+      hands.push({ index: remap[i], offset, normal: open.nrm.slice(i*3, i*3+3) });
+  }
   const tris = made.reduce((s, m) => s + m.idx.length / 3, 0);
   console.log(`${S.name}: ${tris} triangles (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
-  return { S, made, body, K, F, cap, skinBase: base, skinCov };
+  return { S, made, body, K, F, cap, skinBase: base, skinCov, hands };
 }
 
 /** drops the connected pieces of a mesh that do not touch the surface f (a crumb of hair the mesher left in the air) */
@@ -447,6 +463,13 @@ function check(R) {
   const fails = [], S = R.S, C = process.env.RIDERS_CONTROL;
   const say = (ok, what) => { console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${S.name} ${what}`); if (!ok) fails.push(what); };
   const skinM = R.made.find((m) => m.name === 'skin');
+  for (const side of [1, -1]) {
+    const hand = R.hands.filter(h => skinM.pos[h.index*3+2] * side > 0);
+    const reach = Math.max(...hand.map(h => -h.offset[1]));
+    say(hand.length > 50 && reach > .025 && reach < .15 &&
+        hand.every(h => Math.abs(len(h.normal)-1) < .01 && len(h.offset) < .16),
+        `open hand ${side}: ${hand.length} changed vertices, ${Math.round(reach*1000)} mm longer`);
+  }
   for (const sz of [1, -1]) {
     // the grip through the fist (models.c: 18 mm round): skin within a finger's thickness of it on every side, none inside it
     const G = joints(sz).G.slice(); if (C === 'grip') G[1] -= 0.05;

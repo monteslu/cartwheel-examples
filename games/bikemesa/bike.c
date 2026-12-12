@@ -1858,6 +1858,7 @@ static void bike_pose_sample(float alpha, bike_pose *out, bool animate) {
     /* Let the arms absorb landings. Move the shoulders along the torso
      * arc on each downstroke before solving both arms to the grips. */
     float impact = cw_clampf(B.prev_compression + alpha * (B.compression - B.prev_compression), 0, 1);
+    out->drive = B.effort * cc * (1 - B.pose_amt);
     float stroke = B.effort * (.5f + cs * cc);
     float bend = .054f * stroke + .153f * impact;
     float sn, co;
