@@ -299,6 +299,30 @@ export function shapeTrunk(body, s) {
       x = lerp(x, -0.008 + (x + 0.008) * kd, 1); const za = sz * (0.2 + ARM_OUT); z = za + (z - za) * kd;
       if (y > SHOULDER_Y) y = SHOULDER_Y + (y - SHOULDER_Y) * (1 - 0.4 * cap);
     }
+    // Soften the transition through the elbow and taper each forearm
+    // from the muscle belly to the wrist, ending before the grip.
+    const wf = wOf(i, BI.farmL) + wOf(i, BI.farmR);
+    if (s.top !== 'long' && wf + wu > 0) {
+      const sz = z > 0 ? 1 : -1, u = SHOULDER_Y - y;
+      const arm = smooth(.1, .17, u) * smooth(.53, .47, u) * (wf + wu);
+      const peak = (d, width) => Math.exp(-(((u - d) / width) ** 2));
+      const k = 1 + arm * (.075 * peak(.205, .05) - .055 * peak(.29, .035) + .08 * peak(.37, .05));
+      const mid = u < .30 ? -.08 * u : -.024 + .17 * (u - .30);
+      x = mid + (x - mid) * k;
+      const za = sz * (.21 + ARM_OUT * .6);
+      z = za + (z - za) * k;
+    }
+    // The calf peaks high, just below the knee. Slim the Achilles region
+    // and keep both the shoe opening and kneecap at the authored size.
+    const ws = wOf(i, BI.shinL) + wOf(i, BI.shinR);
+    if (s.bottom !== 'jeans' && ws > 0) {
+      const t = (y - ANKLE_Y) / LEG, sz = z > 0 ? 1 : -1;
+      const k = ws * smooth(.08,.22,t) * smooth(.98,.81,t);
+      const muscle = Math.exp(-(((t - .68)/.18)**2));
+      const tendon = Math.exp(-(((t - .29)/.2)**2));
+      x *= 1 + k * ((x < 0 ? .17 : .025)*muscle - .11*tendon);
+      z += k * (z - .118*sz) * (.085*muscle - .10*tendon);
+    }
     // the shoulders slope: from the neck's side down to the arm's top, more the further out
     const az = Math.abs(z), fall = 0.032 * smooth(0.035, 0.24, az) * smooth(SHOULDER_Y - 0.07, SHOULDER_Y + 0.04, y) * (1 - wh);
     y -= fall;

@@ -164,7 +164,8 @@ static const t3_vec3 ALIEN_HOME[ALIEN_PARTS] = {
 };
 typedef struct bike_pose {
   cw_xform2 frame, rear, front;
-  float crank, lean, steering;
+  float crank, lean, steering, ankle[2];
+  float drive; /* signed pedal load for upper body counterbalance */
   float z;                   /* riding: the lane's depth the rider is drawn at (main.c fills it in) */
   cw_xform2 limb[10];        /* RAG_*: the riding pose, in the frame's plane */
   cw_xform2 cap;             /* the cap on the head */

@@ -3,6 +3,10 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## v0.40.0
+
+- **Bike Mesa** riders have new facial and limb details, relaxed hands and planted feet on the selection screen. Their ankles follow the pedals, their shoulders shift with effort, and their arms flex on landing. On jumps, riders on chain-driven bikes level the pedals before resuming the stroke.
+
 ## v0.39.2
 
 - **Every game**: built on cartwheel engine v0.127.0 (from v0.126.5). Its fix: a Water3D keeps its surface object when a graphics preset change rebuilds it, where a game still holding the old one could write into freed memory. The engine's CHANGELOG lists each change. Its new Show controls setting belongs to the engine's own menus, which these games do not use, so their menus are as they were.

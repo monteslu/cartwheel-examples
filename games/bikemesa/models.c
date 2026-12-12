@@ -33,7 +33,7 @@ static t3_color lin(float r, float g, float b) {
 typedef struct model_t {
   t3_object *root;
   t3_object *cargo, *fork, *alien[ALIEN_PARTS];
-  t3_object *frame, *rear, *front, *rear_guard, *front_guard, *crank, *cap;
+  t3_object *frame, *rear, *front, *rear_guard, *front_guard, *crank, *pedal[2], *cap;
   t3_object *limb[RAG_COUNT];  /* each a group placed by its 2D xform; the mesh inside runs along +x */
   t3_object *limb_r[RAG_COUNT]; /* the right arm / leg copies while riding (same pose, other side) */
   t3_object *foot[2];         /* ankle hinges: shoes turn independently of the shins */
@@ -280,7 +280,7 @@ static void make_mats(mats *m) {
   m->shirt->color = jeans_rider() ? lin(.035f,.035f,.04f) :
                     slim_rider() && rider_ix == 0 ? lin(0.85f, 0.11f, 0.095f) : lin(SHIRT[rider_ix][0], SHIRT[rider_ix][1], SHIRT[rider_ix][2]);
   m->shirt->roughness = 0.9f;
-  m->shirt->sheen = 1;
+  m->shirt->sheen = 0.63f;
   m->shirt->sheen_color = lin(0.38f, 0.38f, 0.42f);
   m->shirt->sheen_roughness = 0.6f;
   m->shirt->vertex_colors = true;
@@ -297,8 +297,8 @@ static void make_mats(mats *m) {
    * subsurface glow */
   m->skin = t3_mesh_physical_material_new(0xffffff);
   m->skin->color = lin(0.62f, 0.416f, 0.27f);
-  m->skin->roughness = 0.5f;
-  m->skin->sheen = 0.55f;
+  m->skin->roughness = 0.61f;
+  m->skin->sheen = 0.27f;
   m->skin->sheen_color = lin(0.95f, 0.55f, 0.4f);
   m->skin->sheen_roughness = 0.45f;
   m->skin->specular_intensity = 0.6f;
@@ -543,8 +543,11 @@ static t3_object *build_crank(const mats *m) {
     /* left crank (toward the camera, +z) points along +x; the right one opposite */
     t3_mesh *a = mesh(c, arm, m->alloy);
     a->base.position = (t3_vec3){ 0.085f * -s, 0, 0.075f * -s };
-    t3_mesh *p = mesh(c, pedal, m->black);
-    p->base.position = (t3_vec3){ 0.17f * -s, 0, 0.13f * -s };
+    t3_object *pivot = M.pedal[s > 0] = t3_group_new();
+    t3_object_add(c, pivot);
+    t3_release(pivot);
+    mesh(pivot, pedal, m->black);
+    pivot->position = (t3_vec3){ 0.17f * -s, 0, 0.13f * -s };
   }
   t3_release(arm);
   t3_release(pedal);
@@ -798,7 +801,7 @@ static void skin_build(void) {
   t3_object *bones[MAX_BONES];
   int nb = 0;
   bones[nb++] = M.root; /* for the pieces no part moves */
-  t3_object *moving[] = { M.frame, M.rear, M.front, M.rear_guard, M.front_guard, M.crank, M.cap, M.foot[0], M.foot[1], M.cargo, M.fork };
+  t3_object *moving[] = { M.frame, M.rear, M.front, M.rear_guard, M.front_guard, M.crank, M.pedal[0], M.pedal[1], M.cap, M.foot[0], M.foot[1], M.cargo, M.fork };
   for (int i = 0; i < (int)CW_ARRAY_LEN(moving); i++)
     if (moving[i]) bones[nb++] = moving[i];
   for (int i = 0; i < RAG_COUNT; i++) {
@@ -868,6 +871,7 @@ static void skin_build(void) {
   if (rider_bytes && rider_size > 8 && !memcmp(rider_bytes, "BMR1", 4)) {
     const uint8_t *at = rider_bytes + 8, *end = rider_bytes + rider_size;
     uint32_t count;
+    t3_geometry *standing_skin = NULL;
     memcpy(&count, rider_bytes + 4, 4);
     t3_color tint[RM_COUNT];
     for (int k = 0; k < RM_COUNT; k++) tint[k] = rider_mats[k]->color;
@@ -881,10 +885,29 @@ static void skin_build(void) {
         at = was;
         far_rider = rider_geometry(&at, end, bone_ix, leg, tint, &mi, &lod);
       } else if (mi < RM_COUNT && M.near_n < (int)CW_ARRAY_LEN(M.near_mesh)) {
+        if (!lod && mi == RM_SKIN && person_only[rider_ix]) standing_skin = g;
         M.near_lod[M.near_n] = lod == 2 ? 2 : 1; /* the file's close meshes, and the same in fewer triangles for play */
         M.near_mesh[M.near_n++] = skin_mesh(g, rider_mats[mi], sk, NULL);
       }
       else t3_release(g);
+    }
+    /* Apply the optional relaxed hand shape once, before the close mesh
+     * uploads. On the bike all three levels keep their original grip. */
+    if (standing_skin && end-at >= 8 && !memcmp(at, "HND1", 4)) {
+      uint32_t n;
+      memcpy(&n, at+4, 4);
+      at += 8;
+      t3_attribute *xyz = standing_skin->attributes[T3_ATTR_POSITION];
+      float *pos = xyz->array, *normal = standing_skin->attributes[T3_ATTR_NORMAL]->array;
+      for (uint32_t j=0; j<n && end-at>=28; j++,at+=28) {
+        uint32_t v;
+        float offset[3];
+        memcpy(&v, at, 4);
+        if (v >= (uint32_t)xyz->count) continue;
+        memcpy(offset, at+4, sizeof offset);
+        for (int k=0; k<3; k++) pos[3*v+k] += offset[k];
+        memcpy(normal+3*v, at+16, sizeof offset);
+      }
     }
   }
   /* far: everything in one, each part in its material's colour */
@@ -1217,8 +1240,53 @@ static void penny_steer(const bike_pose *p) {
     }
   }
 }
+/* The physics pose is planar. Swivel the rendered arm around its shoulder
+ * to grip axis to give the elbows clearance as the rider folds forward.
+ * The shoulder and grip are fixed points of the rotation. Their depths
+ * match the authored joints in tools/riders/body.mjs. */
+static void riding_elbows(const bike_pose *p, int rider) {
+  float swivel = (rider == 0 ? .24f : rider == 1 ? .15f : .19f) + .08f*p->lean;
+  for (int side = 0; side < 2; side++) {
+    float sign = side ? -1 : 1;
+    int ua = side ? RAG_UARM_R : RAG_UARM_L, fa = side ? RAG_FARM_R : RAG_FARM_L;
+    cw_xform2 upper = p->limb[ua], lower = p->limb[fa];
+    t3_vec3 shoulder = { upper.p.x, upper.p.y, sign*(rider == 0 ? .216f : .2f) };
+    t3_vec3 delta = { lower.p.x + .3f*lower.q.c - shoulder.x,
+                      lower.p.y + .3f*lower.q.s - shoulder.y, sign*.225f - shoulder.z };
+    float len = sqrtf(delta.x*delta.x + delta.y*delta.y + delta.z*delta.z);
+    if (len < .05f) continue;
+    t3_vec3 axis = { delta.x/len, delta.y/len, delta.z/len };
+    t3_quat twist = t3_quat_from_axis_angle(axis, -sign*swivel + .105f*p->drive);
+    for (int j = 0; j < 2; j++) {
+      t3_object *bone = M.limb[j ? fa : ua];
+      t3_vec3 v = neck_rot(twist, (t3_vec3){ bone->position.x-shoulder.x, bone->position.y-shoulder.y, -shoulder.z });
+      bone->position = (t3_vec3){ shoulder.x+v.x, shoulder.y+v.y, shoulder.z+v.z };
+      t3_object_set_quaternion(bone, t3_quat_multiply(twist, bone->quaternion));
+    }
+  }
+}
+
+/* The gaze follows the grade more slowly than the frame. The sine is
+ * continuous through a loop, and the neck flexes with the riding effort.
+ * Keep the cap on the same pivot right up until the physical crash. */
+static void riding_gaze(const bike_pose *p, int rider) {
+  t3_object *head = M.limb[RAG_HEAD];
+  float pitch = -.31f*p->frame.q.s + .054f*p->lean - (rider == 0 ? .056f : rider == 1 ? .016f : .037f);
+  t3_quat q = t3_quat_multiply(head->quaternion, t3_quat_from_axis_angle((t3_vec3){0,0,1}, pitch));
+  if (p->steering != 0)
+    q = t3_quat_multiply(q, t3_quat_from_axis_angle((t3_vec3){0,1,0}, .46f*p->steering));
+  t3_object_set_quaternion(head,q);
+  if (M.cap) {
+    t3_vec3 off = neck_rot(q, (t3_vec3){-.005f,.025f,0});
+    M.cap->position = (t3_vec3){head->position.x+off.x, head->position.y+off.y, head->position.z+off.z};
+    t3_object_set_quaternion(M.cap,q);
+  }
+}
+
 static void models_sync_rider_(const bike_pose *p, float z) {
   float leg_length=bike_leg_length(selected_bike[(int)(Mc-MS)]);
+  for (int side = 0; side < 2; side++)
+    t3_object_set_rotation(M.pedal[side], 0, 0, p->ankle[side] - p->crank);
   if (p->ragdoll) { /* a crash: every piece where the crash world has it (world space) */
     if (cw_node_valid(M.node)) cw_node3d_set_position(M.node, (t3_vec3){ 0, 0, 0 });
     if (cw_node_valid(M.node)) cw_node3d_set_rotation(M.node, (t3_vec3){ 0, 0, 0 });
@@ -1283,11 +1351,25 @@ static void models_sync_rider_(const bike_pose *p, float z) {
     int sn = side ? RAG_SHIN_R : RAG_SHIN_L;
     cw_xform2 leg = p->limb[sn];
     put(M.foot[side], (cw_xform2){ { leg.p.x + leg_length * leg.q.c,
-                                    leg.p.y + leg_length * leg.q.s }, p->frame.q });
+                                    leg.p.y + leg_length * leg.q.s }, cw_rot2_from_angle(cw_rot2_angle(p->frame.q) + p->ankle[side]) });
     M.foot[side]->position.z = side ? -0.12f : 0.12f;
   }
   if (M.cap) put(M.cap, p->cap);
-  if(!person_only[(int)(Mc-MS)]) {dj_hands(p);penny_steer(p);}
+  int seat = (int)(Mc-MS);
+  if (!person_only[seat]) {
+    /* Counterbalance the loaded pedal. Roll the chest about the hips,
+     * let the neck follow part way, and keep both grips planted. */
+    if (p->drive != 0) {
+      t3_object *torso = M.limb[RAG_TORSO], *head = M.limb[RAG_HEAD];
+      t3_quat roll = t3_quat_from_axis_angle((t3_vec3){p->frame.q.c,p->frame.q.s,0}, .039f*p->drive);
+      t3_object_set_quaternion(torso, t3_quat_multiply(roll, torso->quaternion));
+      head->position.z += .016f*p->drive;
+    }
+    riding_gaze(p, selected_character[seat]);
+    if (!M.cargo && !M.fork) riding_elbows(p, selected_character[seat]);
+    dj_hands(p);
+    penny_steer(p);
+  }
 }
 
 /* before the scene goes: a rider's skinned meshes hold its skeleton, the skeleton holds its bones and the first bone is the
