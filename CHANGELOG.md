@@ -3,7 +3,7 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
-## Unreleased
+## v0.40.0
 
 - **Bike Mesa** riders have new facial and limb details, relaxed hands and planted feet on the selection screen. Their ankles follow the pedals, their shoulders shift with effort, and their arms flex on landing. On jumps, riders on chain-driven bikes level the pedals before resuming the stroke.
 
