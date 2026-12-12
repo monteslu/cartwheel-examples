@@ -44,6 +44,7 @@ static const cw_vec2 BIG_HULL[]={{-.99f,-.22f},{-.58f,-.22f},{.035f,-.03f},{.035
 #define HOP_V 5.5f   /* the hop: the upward speed it gives the bike, m/s */
 #define SUBSTEPS 3        /* Box2D steps a tick (see bike_step) */
 #define TOP_SPIN 80.0f    /* rad/s the legs can turn the rear wheel: 16 m/s */
+static void bike_pose_sample(float alpha, bike_pose *out, bool animate);
 #define GEAR 0.26f        /* crank turns per wheel turn (a big ring, a small sprocket) */
 /* riders meeting: below this closing speed (m/s) a touch to the rider is a
  * shove, not a wipeout; a hard landing on someone or a fast rear-end crashes */
@@ -134,7 +135,7 @@ typedef struct bk {
   cw_shape2d frame_sh, rear_sh, front_sh, cargo_sh;
   bool air_leaned;
   int hop_cool, hop_phase, hop_buf; /* ticks until the next hop; the hop's second beat; a press waiting for both wheels */
-  float crank;
+  float crank, prev_crank, effort, compression, compression_speed, prev_compression;
   cw_vec2 v_pre;             /* the frame's velocity before this half step (contact severity) */
   float loop_t;              /* 0..1 round the loop being ridden (0: not in one) */
 } bk;
@@ -576,6 +577,8 @@ void bike_spawn(float x, float y, float v0) {
   B.j_front = axle(B.front, FRONT_AXLE);
   int hops = B.st.hops, loops = B.st.loops; /* the ride's hops and loops count on through respawns (a new track's world starts at 0) */
   memset(&B.st, 0, sizeof B.st);
+  B.prev_crank = B.crank;
+  B.effort = B.compression = B.prev_compression = B.compression_speed = 0;
   B.st.hops = hops;
   B.st.loops = loops;
   B.st.alive = true;
@@ -838,7 +841,7 @@ static void make_ragdoll(void) {
   if (!cw_world3d_valid(crash_world())) return;
   mirror_make();
   bike_pose p;
-  bike_pose_get(1, &p); /* the riding pose: the limbs where they were drawn */
+  bike_pose_sample(1, &p, false); /* stable physics anchors independent of visual follow-through */
   float z = B.draw_z;
   cw_xform2 fx = cw_body2d_transform(B.frame);
   float cork_angle = 0;
@@ -1491,6 +1494,11 @@ static void bike_pre(const bike_input *in, bool *air_out) {
   bike_state *s = &B.st;
   bool air = !s->grounded_rear && !s->grounded_front;
   *air_out = air;
+  B.prev_crank = B.crank;
+  B.effort += .18f * ((air || in->hold ? 0 : cw_clampf(in->pedal, 0, 1)) - B.effort);
+  B.prev_compression = B.compression;
+  B.compression_speed = .64f * B.compression_speed - .09f * B.compression;
+  B.compression += B.compression_speed;
   B.bailed_now = false;
   /* poses, in the air only: in over 6 ticks, back over 8 once let go */
   int want = air && s->alive ? in->pose : POSE_NONE;
@@ -1614,6 +1622,8 @@ static void bike_post(bool air) {
       B.landed_now = 1;
       B.landed_rot = s->air_rot;
       B.landed_air = s->air_ticks;
+      if (s->air_ticks > 4)
+        B.compression_speed += .45f * cw_clampf((-B.v_pre.y - 1) / 6, 0, 1);
       B.landed_err = B.loop_zone ? 0 : pitch_err();
       memcpy(B.landed_pose, B.pose_ticks, sizeof B.pose_ticks);
       if (B.pose_amt > 0.35f) { /* still posing as it lands: the rider bails */
@@ -1802,7 +1812,7 @@ static cw_xform2 seg(cw_xform2 frame, cw_vec2 a, cw_vec2 b) {
   return (cw_xform2){ wa, cw_rot2_from_angle(cw_atan2(wb.y - wa.y, wb.x - wa.x)) };
 }
 
-void bike_pose_get(float alpha, bike_pose *out) {
+static void bike_pose_sample(float alpha, bike_pose *out, bool animate) {
   memset(out, 0, sizeof *out);
   out->z = B.draw_z;
   out->alien_gone=B.alien_gone;
@@ -1834,6 +1844,7 @@ void bike_pose_get(float alpha, bike_pose *out) {
   out->rear = cw_body2d_interpolated(B.rear, alpha);
   out->front = cw_body2d_interpolated(B.front, alpha);
   out->crank = DIRECT ? cw_wrap_angle(cw_rot2_angle(out->front.q)-cw_rot2_angle(out->frame.q)) : B.crank;
+  if (animate && !DIRECT) out->crank = B.prev_crank + alpha * (B.crank - B.prev_crank);
   out->lean = B.st.lean_shown;
   out->hands_free = B.pose_amt > .01f && B.pose_kind == POSE_NO_HANDS;
   out->feet_free = B.pose_amt > .01f && (B.pose_kind == POSE_NO_FEET || B.pose_kind == POSE_SUPERMAN);
@@ -1843,6 +1854,18 @@ void bike_pose_get(float alpha, bike_pose *out) {
   cw_vec2 bars = B.fit.bars;
   float cs, cc;
   cw_sincos(out->crank, &cs, &cc);
+  if (animate) {
+    /* Let the arms absorb landings. Move the shoulders along the torso
+     * arc on each downstroke before solving both arms to the grips. */
+    float impact = cw_clampf(B.prev_compression + alpha * (B.compression - B.prev_compression), 0, 1);
+    float stroke = B.effort * (.5f + cs * cc);
+    float bend = .054f * stroke + .153f * impact;
+    float sn, co;
+    cw_sincos(bend, &sn, &co);
+    float dx = sh.x - hip.x, dy = sh.y - hip.y;
+    hip.y -= .016f * impact;
+    sh = (cw_vec2){ hip.x + dx*co + dy*sn, hip.y + dy*co - dx*sn };
+  }
   cw_vec2 pedal_l = { 0.17f * cc, 0.17f * cs }, pedal_r = { -0.17f * cc, -0.17f * cs };
   /* the poses: no-hands throws the arms up, no-feet kicks the legs off the
    * pedals fore and aft, superman flies the body out straight behind the bars */
@@ -1866,6 +1889,20 @@ void bike_pose_get(float alpha, bike_pose *out) {
   pedal_l = foot_l, pedal_r = foot_r;
   pedal_l.y += 0.105f;
   pedal_r.y += 0.105f;
+  if (animate && !DIRECT) {
+    /* The ball of the foot bears on the spindle. Rotate the ankle
+     * around that contact and fade out as a trick lifts the shoes. */
+    float contact = B.pose_kind == POSE_NO_HANDS ? 1 : 1 - a;
+    for (int side = 0; side < 2; side++) {
+      float angle = contact * (-.108f + (side ? -1 : 1) * (.15f*cc + .076f*cs));
+      out->ankle[side] = angle;
+      float sn, co;
+      cw_sincos(angle, &sn, &co);
+      cw_vec2 *ankle = side ? &pedal_r : &pedal_l;
+      ankle->x -= .105f * sn + .092f * contact * co;
+      ankle->y += .105f * (co - 1) - .092f * contact * sn;
+    }
+  }
   cw_vec2 knee_l, knee_r, elbow;
   two_bone(hip, pedal_l, bike_leg_length(B.model), bike_leg_length(B.model), 1, &knee_l);
   two_bone(hip, pedal_r, bike_leg_length(B.model), bike_leg_length(B.model), 1, &knee_r);
@@ -1885,6 +1922,10 @@ void bike_pose_get(float alpha, bike_pose *out) {
   out->limb[RAG_SHIN_L] = seg(F, knee_l, pedal_l);
   out->limb[RAG_THIGH_R] = seg(F, hip, knee_r);
   out->limb[RAG_SHIN_R] = seg(F, knee_r, pedal_r);
+}
+
+void bike_pose_get(float alpha, bike_pose *out) {
+  bike_pose_sample(alpha, out, true);
 }
 
 uint32_t bike_hash(uint32_t h) {
@@ -1946,7 +1987,7 @@ int bike_chocolate_raycast(t3_vec3 origin,t3_vec3 delta,cw_ray_hit3d *hit) {
   bk *saved=cur;int rider=-1;
   for(int r=0;r<NB;r++)if(!BK[r].down3&&BK[r].st.alive) {
     if(fabsf(origin.x-BK[r].st.x)>3+fabsf(delta.x)||fabsf(origin.z-BK[r].draw_z)>.6f+fabsf(delta.z))continue;
-    cur=&BK[r];bike_pose p;bike_pose_get(1,&p);
+    cur=&BK[r];bike_pose p;bike_pose_sample(1,&p,false);
     for(int j=0;j<RAG_COUNT+3;j++) {
       cw_xform2 pose=j<RAG_COUNT?p.limb[j]:j==RAG_COUNT?p.frame:j==RAG_COUNT+1?p.rear:p.front;
       float radius=j==RAG_TORSO?.26f:j==RAG_HEAD?.21f:j>=RAG_COUNT?.34f:.13f;

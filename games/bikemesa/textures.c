@@ -385,53 +385,6 @@ void tex_apply(t3_material *m, int kind, float rx, float ry, float normal_scale,
   m->ao_map_intensity = ao_intensity;
 }
 
-/* Print in the bind pose so the ink follows every fold. All three jerseys
- * share the same skyline. Sunlit ochre, vermilion and moonlit blue distinguish
- * them. Texture creation replaces only the cotton albedo on the near mesh. */
-void tex_jersey(t3_material *m, const float dye[3], int rider) {
-  static const float inks[3][3][3] = {
-    { { .96f,.77f,.44f }, { .82f,.32f,.17f }, { .23f,.48f,.48f } },
-    { { 1,.87f,.59f }, { 1,.60f,.26f }, { .16f,.15f,.21f } },
-    { { .73f,.95f,.91f }, { .17f,.57f,.63f }, { .21f,.28f,.55f } }
-  };
-  const uint8_t *cotton = tex_get(TEX_COTTON)->map->pixels;
-  uint8_t *pixels = malloc(N*N*4);
-  for (int y = 0; y < N; y++) {
-    /* 80 cm square, centred 14 cm below the shoulder joint. */
-    float v = (.5f - (y+.5f)/N)*.8f;
-    for (int x = 0; x < N; x++) {
-      float u = ((x+.5f)/N - .5f)*.8f;
-      int i = (y*N+x)*4, ink = -1;
-      float r = .102f;
-      float sx = u/r, sy = v/r, d = sx*sx + sy*sy;
-      if (d < 1) {
-        /* Broken strata of the mesa against a striped setting sun. */
-        float left = fminf(.29f, .29f - 3.8f*(fabsf(sx+.36f)-.24f));
-        float right = fminf(.07f, .07f - 4.2f*(fabsf(sx-.49f)-.14f));
-        float ridge = fmaxf(fmaxf(left,right), -.34f + .22f*fabsf(sx));
-        if (sy > ridge) {
-          if (sy > .53f || (y%5) != 0) ink = sy > .36f ? 0 : 1;
-        } else if (sy > ridge-.07f || (sy < -.47f && sy > -.57f)) ink = 2;
-        else if (sy < -.65f && sy > -.78f) ink = 1;
-      } else if (d > 1.08f && d < 1.22f) ink = 0;
-      /* Double stripe at the sleeve, stopping short of the chest. */
-      if (fabsf(u) > .171f && v > .004f && v < .043f)
-        ink = v < .014f ? 0 : v > .022f ? 1 : -1;
-      float wear = h01(x,y,238);
-      float coverage = ink < 0 ? 0 : wear < .032f ? .2f : .78f + .18f*wear;
-      for (int k = 0; k < 3; k++) {
-        float pigment = ink < 0 ? dye[k] : dye[k]+coverage*(inks[rider][ink][k]-dye[k]);
-        pixels[i+k] = b8(pigment*cotton[i+k]/255.f);
-      }
-      pixels[i+3] = 255;
-    }
-  }
-  t3_texture *print = finish(pixels, true);
-  t3_material_set_texture(m, T3_MAP, print);
-  t3_release(print);
-  free(pixels);
-}
-
 void tex_free_all(void) {
   for (int k = 0; k < TEX_KINDS; k++) {
     tex_set *s = &SETS[k];

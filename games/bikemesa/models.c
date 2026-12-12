@@ -33,7 +33,7 @@ static t3_color lin(float r, float g, float b) {
 typedef struct model_t {
   t3_object *root;
   t3_object *cargo, *fork, *alien[ALIEN_PARTS];
-  t3_object *frame, *rear, *front, *rear_guard, *front_guard, *crank, *cap;
+  t3_object *frame, *rear, *front, *rear_guard, *front_guard, *crank, *pedal[2], *cap;
   t3_object *limb[RAG_COUNT];  /* each a group placed by its 2D xform; the mesh inside runs along +x */
   t3_object *limb_r[RAG_COUNT]; /* the right arm / leg copies while riding (same pose, other side) */
   t3_object *foot[2];         /* ankle hinges: shoes turn independently of the shins */
@@ -275,17 +275,16 @@ static void make_mats(mats *m) {
   m->saddle->clearcoat = 0.5f;
   m->saddle->clearcoat_roughness = 0.3f;
   /* the rider's materials; each mesh's vertex colours carry its shading, seams and the colours of its parts */
-  /* The player's colour goes into the print beside the undyed stripes. */
+  /* a plain cotton shirt in the player's colour: soft sheen, the weave in the normal map */
   m->shirt = t3_mesh_physical_material_new(0xffffff);
-  const float *dye = jeans_rider() ? (float[]){.035f,.035f,.04f} :
-                     slim_rider() && rider_ix == 0 ? (float[]){.85f,.11f,.095f} : SHIRT[rider_ix];
+  m->shirt->color = jeans_rider() ? lin(.035f,.035f,.04f) :
+                    slim_rider() && rider_ix == 0 ? lin(0.85f, 0.11f, 0.095f) : lin(SHIRT[rider_ix][0], SHIRT[rider_ix][1], SHIRT[rider_ix][2]);
   m->shirt->roughness = 0.9f;
   m->shirt->sheen = 0.63f;
   m->shirt->sheen_color = lin(0.38f, 0.38f, 0.42f);
   m->shirt->sheen_roughness = 0.6f;
   m->shirt->vertex_colors = true;
-  tex_apply(m->shirt, TEX_COTTON, 1, 1, 0.55f, 1);
-  tex_jersey(m->shirt, dye, jeans_rider() ? 2 : slim_rider() ? 1 : 0);
+  tex_apply(m->shirt, TEX_COTTON, 1, 1, 0.9f, 1);
   /* khaki cargo shorts (cotton twill) or blue jeans: their colour is in the mesh */
   m->shorts = t3_mesh_physical_material_new(0xffffff);
   m->shorts->roughness = jeans_rider() ? .95f : 0.85f;
@@ -544,8 +543,11 @@ static t3_object *build_crank(const mats *m) {
     /* left crank (toward the camera, +z) points along +x; the right one opposite */
     t3_mesh *a = mesh(c, arm, m->alloy);
     a->base.position = (t3_vec3){ 0.085f * -s, 0, 0.075f * -s };
-    t3_mesh *p = mesh(c, pedal, m->black);
-    p->base.position = (t3_vec3){ 0.17f * -s, 0, 0.13f * -s };
+    t3_object *pivot = M.pedal[s > 0] = t3_group_new();
+    t3_object_add(c, pivot);
+    t3_release(pivot);
+    mesh(pivot, pedal, m->black);
+    pivot->position = (t3_vec3){ 0.17f * -s, 0, 0.13f * -s };
   }
   t3_release(arm);
   t3_release(pedal);
@@ -734,31 +736,7 @@ static t3_geometry *rider_geometry(const uint8_t **at, const uint8_t *end, const
   *at = ix + (size_t)ni * 4;
   float *fp = malloc(sizeof(float) * 3 * nv), *fc = malloc(sizeof(float) * 3 * nv), *fj = malloc(sizeof(float) * 4 * nv), *fw = malloc(sizeof(float) * 4 * nv);
   memcpy(fp, pos, sizeof(float) * 3 * nv);
-  /* A continuous projection across the chest and back avoids seams where
-   * the cotton's ordinary box UVs change face. Project before leg lift. */
-  float *cloth = *mat == RM_SHIRT && !tint ? malloc(sizeof(float)*2*nv) : NULL;
   for (uint32_t v = 0; v < nv; v++) {
-    t3_color t = tint && col[v * 4 + 3] < RM_COUNT ? tint[col[v * 4 + 3]] : (t3_color){ 1, 1, 1 };
-    if (cloth || (tint && col[v*4+3] == RM_SHIRT)) {
-      float u = .5f + fp[3*v+2]/.8f, vtex = .5f + (1.36f-fp[3*v+1])/.8f;
-      if (cloth) {
-        cloth[2*v] = u;
-        cloth[2*v+1] = vtex;
-      } else {
-        /* The single-draw split-screen mesh carries the print in its vertex
-         * colours. Filter a patch of cloth so tiny gaps in the ink average out. */
-        const t3_texture *map = rider_mats[RM_SHIRT]->map;
-        int x = CW_CLAMP((int)(u*map->width), 3, map->width-4);
-        int y = CW_CLAMP((int)(vtex*map->height), 3, map->height-4);
-        int sum[3] = {0};
-        for (int dy=-3; dy<=3; dy+=3)
-          for (int dx=-3; dx<=3; dx+=3) {
-            const uint8_t *px = map->pixels + 4*((y+dy)*map->width + x+dx);
-            for (int k=0; k<3; k++) sum[k] += px[k];
-          }
-        t = (t3_color){ rider_srgb(sum[0]/9), rider_srgb(sum[1]/9), rider_srgb(sum[2]/9) };
-      }
-    }
     float lift = 0;
     for (int k = 0; k < 4; k++) {
       int b = jn[v * 4 + k] < RB_COUNT ? jn[v * 4 + k] : 0;
@@ -767,13 +745,13 @@ static t3_geometry *rider_geometry(const uint8_t **at, const uint8_t *end, const
       lift += w * rider_lift(b, fp[v * 3 + 1], leg);
     }
     fp[v * 3 + 1] += lift;
+    t3_color t = tint && col[v * 4 + 3] < RM_COUNT ? tint[col[v * 4 + 3]] : (t3_color){ 1, 1, 1 };
     fc[v * 3] = rider_srgb(col[v * 4]) * t.r, fc[v * 3 + 1] = rider_srgb(col[v * 4 + 1]) * t.g, fc[v * 3 + 2] = rider_srgb(col[v * 4 + 2]) * t.b;
   }
   t3_geometry *g = t3_geometry_new();
   set_attr(g, T3_ATTR_POSITION, t3_attribute_new(T3_FLOAT32, fp, (int)nv, 3));
   set_attr(g, T3_ATTR_NORMAL, t3_attribute_new(T3_FLOAT32, nrm, (int)nv, 3));
-  if (!tint) set_attr(g, T3_ATTR_UV, t3_attribute_new(T3_FLOAT32, cloth ? (const void *)cloth : uv, (int)nv, 2));
-  free(cloth);
+  if (!tint) set_attr(g, T3_ATTR_UV, t3_attribute_new(T3_FLOAT32, uv, (int)nv, 2));
   set_attr(g, T3_ATTR_COLOR, t3_attribute_new(T3_FLOAT32, fc, (int)nv, 3));
   set_attr(g, T3_ATTR_SKIN_INDEX, t3_attribute_new(T3_FLOAT32, fj, (int)nv, 4));
   set_attr(g, T3_ATTR_SKIN_WEIGHT, t3_attribute_new(T3_FLOAT32, fw, (int)nv, 4));
@@ -823,7 +801,7 @@ static void skin_build(void) {
   t3_object *bones[MAX_BONES];
   int nb = 0;
   bones[nb++] = M.root; /* for the pieces no part moves */
-  t3_object *moving[] = { M.frame, M.rear, M.front, M.rear_guard, M.front_guard, M.crank, M.cap, M.foot[0], M.foot[1], M.cargo, M.fork };
+  t3_object *moving[] = { M.frame, M.rear, M.front, M.rear_guard, M.front_guard, M.crank, M.pedal[0], M.pedal[1], M.cap, M.foot[0], M.foot[1], M.cargo, M.fork };
   for (int i = 0; i < (int)CW_ARRAY_LEN(moving); i++)
     if (moving[i]) bones[nb++] = moving[i];
   for (int i = 0; i < RAG_COUNT; i++) {
@@ -1287,6 +1265,8 @@ static void riding_gaze(const bike_pose *p, int rider) {
 
 static void models_sync_rider_(const bike_pose *p, float z) {
   float leg_length=bike_leg_length(selected_bike[(int)(Mc-MS)]);
+  for (int side = 0; side < 2; side++)
+    t3_object_set_rotation(M.pedal[side], 0, 0, p->ankle[side] - p->crank);
   if (p->ragdoll) { /* a crash: every piece where the crash world has it (world space) */
     if (cw_node_valid(M.node)) cw_node3d_set_position(M.node, (t3_vec3){ 0, 0, 0 });
     if (cw_node_valid(M.node)) cw_node3d_set_rotation(M.node, (t3_vec3){ 0, 0, 0 });
@@ -1351,7 +1331,7 @@ static void models_sync_rider_(const bike_pose *p, float z) {
     int sn = side ? RAG_SHIN_R : RAG_SHIN_L;
     cw_xform2 leg = p->limb[sn];
     put(M.foot[side], (cw_xform2){ { leg.p.x + leg_length * leg.q.c,
-                                    leg.p.y + leg_length * leg.q.s }, p->frame.q });
+                                    leg.p.y + leg_length * leg.q.s }, cw_rot2_from_angle(cw_rot2_angle(p->frame.q) + p->ankle[side]) });
     M.foot[side]->position.z = side ? -0.12f : 0.12f;
   }
   if (M.cap) put(M.cap, p->cap);

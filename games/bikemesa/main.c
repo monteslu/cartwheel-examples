@@ -1354,6 +1354,10 @@ static void replay_pose(int i, float f, bike_pose *out) {
   if(a->alien_gone==b->alien_gone)for(int j=0;j<ALIEN_PARTS;j++)out->alien[j]=cw_xform3_lerp(a->alien[j],b->alien[j],t);
   out->steering = a->steering + (b->steering-a->steering)*t;
   if (a->ragdoll != b->ragdoll) return;
+  out->crank = a->crank + cw_wrap_angle(b->crank - a->crank) * t;
+  out->lean = a->lean + (b->lean - a->lean) * t;
+  for (int side = 0; side < 2; side++)
+    out->ankle[side] = a->ankle[side] + (b->ankle[side] - a->ankle[side]) * t;
   if (b->ragdoll) {
     for (int k2 = 0; k2 < RAG_COUNT; k2++) out->limb3[k2] = cw_xform3_lerp(a->limb3[k2], b->limb3[k2], t);
     out->frame3 = cw_xform3_lerp(a->frame3, b->frame3, t);
