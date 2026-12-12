@@ -315,7 +315,9 @@ export function browsOf(S, F, eyeY) {
   const base = lin([0.25, 0.19, 0.165]), k = S.face === 'man' ? 1 : S.face === 'teen' ? 0.86 : 0.76;
   const f = (p) => {
     const z = Math.abs(p[2]), t = clamp((z - 0.009) / 0.05);
-    const yc = eyeY + 0.0275 + 0.0042 * Math.sin(t * PI) - 0.0022 * t * t, half = lerp(0.0033, 0.0009, t ** 1.5) * k;
+    const raise = S.face === 'teen' ? 0.002 * Math.sign(p[2]) : S.face === 'boy' ? 0.0015 : 0;
+    const yc = eyeY + 0.021 + raise + 0.005 * Math.sin(t * PI) + 0.0015 * t;
+    const half = lerp(0.0048, 0.0012, t ** 1.5) * k;
     const d2 = Math.max(Math.abs(p[1] - yc) - half, 0.009 - z, z - 0.059);
     return smax(smax(F.head(p) - 0.0017 - 0.0004 * Math.sin(z * 900 + p[1] * 400), d2, 0.0012), 0.06 - p[0], 0.002);
   };

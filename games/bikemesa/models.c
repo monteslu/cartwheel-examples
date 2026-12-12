@@ -275,16 +275,17 @@ static void make_mats(mats *m) {
   m->saddle->clearcoat = 0.5f;
   m->saddle->clearcoat_roughness = 0.3f;
   /* the rider's materials; each mesh's vertex colours carry its shading, seams and the colours of its parts */
-  /* a plain cotton shirt in the player's colour: soft sheen, the weave in the normal map */
+  /* The player's colour goes into the print beside the undyed stripes. */
   m->shirt = t3_mesh_physical_material_new(0xffffff);
-  m->shirt->color = jeans_rider() ? lin(.035f,.035f,.04f) :
-                    slim_rider() && rider_ix == 0 ? lin(0.85f, 0.11f, 0.095f) : lin(SHIRT[rider_ix][0], SHIRT[rider_ix][1], SHIRT[rider_ix][2]);
+  const float *dye = jeans_rider() ? (float[]){.035f,.035f,.04f} :
+                     slim_rider() && rider_ix == 0 ? (float[]){.85f,.11f,.095f} : SHIRT[rider_ix];
   m->shirt->roughness = 0.9f;
   m->shirt->sheen = 0.63f;
   m->shirt->sheen_color = lin(0.38f, 0.38f, 0.42f);
   m->shirt->sheen_roughness = 0.6f;
   m->shirt->vertex_colors = true;
-  tex_apply(m->shirt, TEX_COTTON, 1, 1, 0.9f, 1);
+  tex_apply(m->shirt, TEX_COTTON, 1, 1, 0.55f, 1);
+  tex_jersey(m->shirt, dye, jeans_rider() ? 2 : slim_rider() ? 1 : 0);
   /* khaki cargo shorts (cotton twill) or blue jeans: their colour is in the mesh */
   m->shorts = t3_mesh_physical_material_new(0xffffff);
   m->shorts->roughness = jeans_rider() ? .95f : 0.85f;
@@ -733,7 +734,31 @@ static t3_geometry *rider_geometry(const uint8_t **at, const uint8_t *end, const
   *at = ix + (size_t)ni * 4;
   float *fp = malloc(sizeof(float) * 3 * nv), *fc = malloc(sizeof(float) * 3 * nv), *fj = malloc(sizeof(float) * 4 * nv), *fw = malloc(sizeof(float) * 4 * nv);
   memcpy(fp, pos, sizeof(float) * 3 * nv);
+  /* A continuous projection across the chest and back avoids seams where
+   * the cotton's ordinary box UVs change face. Project before leg lift. */
+  float *cloth = *mat == RM_SHIRT && !tint ? malloc(sizeof(float)*2*nv) : NULL;
   for (uint32_t v = 0; v < nv; v++) {
+    t3_color t = tint && col[v * 4 + 3] < RM_COUNT ? tint[col[v * 4 + 3]] : (t3_color){ 1, 1, 1 };
+    if (cloth || (tint && col[v*4+3] == RM_SHIRT)) {
+      float u = .5f + fp[3*v+2]/.8f, vtex = .5f + (1.36f-fp[3*v+1])/.8f;
+      if (cloth) {
+        cloth[2*v] = u;
+        cloth[2*v+1] = vtex;
+      } else {
+        /* The single-draw split-screen mesh carries the print in its vertex
+         * colours. Filter a patch of cloth so tiny gaps in the ink average out. */
+        const t3_texture *map = rider_mats[RM_SHIRT]->map;
+        int x = CW_CLAMP((int)(u*map->width), 3, map->width-4);
+        int y = CW_CLAMP((int)(vtex*map->height), 3, map->height-4);
+        int sum[3] = {0};
+        for (int dy=-3; dy<=3; dy+=3)
+          for (int dx=-3; dx<=3; dx+=3) {
+            const uint8_t *px = map->pixels + 4*((y+dy)*map->width + x+dx);
+            for (int k=0; k<3; k++) sum[k] += px[k];
+          }
+        t = (t3_color){ rider_srgb(sum[0]/9), rider_srgb(sum[1]/9), rider_srgb(sum[2]/9) };
+      }
+    }
     float lift = 0;
     for (int k = 0; k < 4; k++) {
       int b = jn[v * 4 + k] < RB_COUNT ? jn[v * 4 + k] : 0;
@@ -742,13 +767,13 @@ static t3_geometry *rider_geometry(const uint8_t **at, const uint8_t *end, const
       lift += w * rider_lift(b, fp[v * 3 + 1], leg);
     }
     fp[v * 3 + 1] += lift;
-    t3_color t = tint && col[v * 4 + 3] < RM_COUNT ? tint[col[v * 4 + 3]] : (t3_color){ 1, 1, 1 };
     fc[v * 3] = rider_srgb(col[v * 4]) * t.r, fc[v * 3 + 1] = rider_srgb(col[v * 4 + 1]) * t.g, fc[v * 3 + 2] = rider_srgb(col[v * 4 + 2]) * t.b;
   }
   t3_geometry *g = t3_geometry_new();
   set_attr(g, T3_ATTR_POSITION, t3_attribute_new(T3_FLOAT32, fp, (int)nv, 3));
   set_attr(g, T3_ATTR_NORMAL, t3_attribute_new(T3_FLOAT32, nrm, (int)nv, 3));
-  if (!tint) set_attr(g, T3_ATTR_UV, t3_attribute_new(T3_FLOAT32, uv, (int)nv, 2));
+  if (!tint) set_attr(g, T3_ATTR_UV, t3_attribute_new(T3_FLOAT32, cloth ? (const void *)cloth : uv, (int)nv, 2));
+  free(cloth);
   set_attr(g, T3_ATTR_COLOR, t3_attribute_new(T3_FLOAT32, fc, (int)nv, 3));
   set_attr(g, T3_ATTR_SKIN_INDEX, t3_attribute_new(T3_FLOAT32, fj, (int)nv, 4));
   set_attr(g, T3_ATTR_SKIN_WEIGHT, t3_attribute_new(T3_FLOAT32, fw, (int)nv, 4));
@@ -1217,6 +1242,49 @@ static void penny_steer(const bike_pose *p) {
     }
   }
 }
+/* The physics pose is planar. Swivel the rendered arm around its shoulder
+ * to grip axis to give the elbows clearance as the rider folds forward.
+ * The shoulder and grip are fixed points of the rotation. Their depths
+ * match the authored joints in tools/riders/body.mjs. */
+static void riding_elbows(const bike_pose *p, int rider) {
+  float swivel = (rider == 0 ? .24f : rider == 1 ? .15f : .19f) + .08f*p->lean;
+  for (int side = 0; side < 2; side++) {
+    float sign = side ? -1 : 1;
+    int ua = side ? RAG_UARM_R : RAG_UARM_L, fa = side ? RAG_FARM_R : RAG_FARM_L;
+    cw_xform2 upper = p->limb[ua], lower = p->limb[fa];
+    t3_vec3 shoulder = { upper.p.x, upper.p.y, sign*(rider == 0 ? .216f : .2f) };
+    t3_vec3 delta = { lower.p.x + .3f*lower.q.c - shoulder.x,
+                      lower.p.y + .3f*lower.q.s - shoulder.y, sign*.225f - shoulder.z };
+    float len = sqrtf(delta.x*delta.x + delta.y*delta.y + delta.z*delta.z);
+    if (len < .05f) continue;
+    t3_vec3 axis = { delta.x/len, delta.y/len, delta.z/len };
+    t3_quat twist = t3_quat_from_axis_angle(axis, -sign*swivel);
+    for (int j = 0; j < 2; j++) {
+      t3_object *bone = M.limb[j ? fa : ua];
+      t3_vec3 v = neck_rot(twist, (t3_vec3){ bone->position.x-shoulder.x, bone->position.y-shoulder.y, -shoulder.z });
+      bone->position = (t3_vec3){ shoulder.x+v.x, shoulder.y+v.y, shoulder.z+v.z };
+      t3_object_set_quaternion(bone, t3_quat_multiply(twist, bone->quaternion));
+    }
+  }
+}
+
+/* The gaze follows the grade more slowly than the frame. The sine is
+ * continuous through a loop, and the neck flexes with the riding effort.
+ * Keep the cap on the same pivot right up until the physical crash. */
+static void riding_gaze(const bike_pose *p, int rider) {
+  t3_object *head = M.limb[RAG_HEAD];
+  float pitch = -.31f*p->frame.q.s + .054f*p->lean - (rider == 0 ? .056f : rider == 1 ? .016f : .037f);
+  t3_quat q = t3_quat_multiply(head->quaternion, t3_quat_from_axis_angle((t3_vec3){0,0,1}, pitch));
+  if (p->steering != 0)
+    q = t3_quat_multiply(q, t3_quat_from_axis_angle((t3_vec3){0,1,0}, .46f*p->steering));
+  t3_object_set_quaternion(head,q);
+  if (M.cap) {
+    t3_vec3 off = neck_rot(q, (t3_vec3){-.005f,.025f,0});
+    M.cap->position = (t3_vec3){head->position.x+off.x, head->position.y+off.y, head->position.z+off.z};
+    t3_object_set_quaternion(M.cap,q);
+  }
+}
+
 static void models_sync_rider_(const bike_pose *p, float z) {
   float leg_length=bike_leg_length(selected_bike[(int)(Mc-MS)]);
   if (p->ragdoll) { /* a crash: every piece where the crash world has it (world space) */
@@ -1287,7 +1355,13 @@ static void models_sync_rider_(const bike_pose *p, float z) {
     M.foot[side]->position.z = side ? -0.12f : 0.12f;
   }
   if (M.cap) put(M.cap, p->cap);
-  if(!person_only[(int)(Mc-MS)]) {dj_hands(p);penny_steer(p);}
+  int seat = (int)(Mc-MS);
+  if (!person_only[seat]) {
+    riding_gaze(p, selected_character[seat]);
+    if (!M.cargo && !M.fork) riding_elbows(p, selected_character[seat]);
+    dj_hands(p);
+    penny_steer(p);
+  }
 }
 
 /* before the scene goes: a rider's skinned meshes hold its skeleton, the skeleton holds its bones and the first bone is the

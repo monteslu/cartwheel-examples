@@ -76,12 +76,20 @@ function faceFn(kind, K, age = 0) {
     // a friendly face, for all three: a slight smile (the mouth's corners up and back, the cheeks lifted over them), the
     // eyes a little more open with the lower lids raised by the smile
     for (const s of [1, -1]) {
-      const g = G3(p, [mouth[0] - 0.008, mouth[1], s * 0.028], [0.024, 0.016, 0.017]); p[1] += 0.0046 * g; p[0] -= 0.0016 * g; p[2] += s * 0.0018 * g;
-      const ch = G3(p, [0.092, eyeY - 0.042, s * 0.046], [0.026, 0.022, 0.026]); p[1] += (0.0032 - 0.001 * young) * ch; p[0] += (0.0026 - 0.0008 * young) * ch;
+      const g = G3(p, [mouth[0] - 0.008, mouth[1], s * 0.028], [0.024, 0.016, 0.017]); // Distinct expressions. The youngest grins, the teen smiles more on one side.
+      const lift = kind === 'boy' ? 0.008 : kind === 'teen' ? 0.005 + s * 0.0025 : 0.0042;
+      p[1] += lift * g; p[0] -= (0.0016 + 0.001 * young) * g; p[2] += s * 0.0018 * g;
+      const ch = G3(p, [0.092, eyeY - 0.042, s * 0.046], [0.026, 0.022, 0.026]); p[1] += (0.0032 - 0.001 * young) * ch; p[0] += (0.0026 + 0.0014 * young) * ch;
       const ul = G3(p, [0.097, eyeY + 0.0085, s * 0.034], [0.012, 0.0045, 0.016]); p[1] += 0.0023 * (1 - 0.45 * age) * ul;
       const ll = G3(p, [0.095, eyeY - 0.009, s * 0.034], [0.012, 0.005, 0.016]); p[1] += 0.0005 * ll;
     }
     { const g = G3(p, [mouth[0], mouth[1] - 0.004, 0], [0.02, 0.008, 0.012]); p[1] -= 0.0012 * g; } // the lower lip's middle stays: the line curves
+    // Soften the sharp tip and bridge in profile. Keep the brow and mouth landmarks.
+    const bridge = G3(p, [0.116, eyeY - 0.021, 0], [0.019, 0.019, 0.012]);
+    const tip = G3(p, nose, [0.017, 0.014, 0.012]);
+    p[0] -= 0.0025 * bridge + (0.003 + 0.002 * young) * tip;
+    p[1] += (0.0014 + 0.0025 * young) * tip;
+    p[2] *= 1 + 0.1 * tip;
     if (age) {
       // a few years more: the cheeks settled a little lower (the line from the nose to the mouth's corner deeper), soft
       // fullness under the eyes, the jaw's corners and under the chin a little heavier; the features themselves as they were
@@ -136,7 +144,7 @@ function fitSphere(pts) {
 function eyeOf(c, r, sz, S) {
   const iris = lin([0.42, 0.24, 0.11]), irisOut = lin([0.15, 0.08, 0.04]), white = lin([0.95, 0.93, 0.9]), pupil = [0.004, 0.003, 0.003];
   const rings = [[0, pupil], [0.165, pupil], [0.175, iris], [0.3, mulc(iris, 1.25)], [0.4, irisOut], [0.43, mulc(irisOut, 0.5)], [0.445, white], [0.8, white], [1.25, mulc(white, 0.72)]];
-  const gaze = norm([1, -0.02, -0.035 * sz]), e1 = norm(cross(gaze, [0, 1, 0])), e2 = cross(e1, gaze), N = 20;
+  const gaze = norm([1, -0.066, -0.018 * sz]), e1 = norm(cross(gaze, [0, 1, 0])), e2 = cross(e1, gaze), N = 20;
   const pos = [], nrm = [], col = [], idx = [];
   rings.forEach(([a, cc], k) => { for (let i = 0; i < N; i++) { const t = (i / N) * 2 * Math.PI, d = norm(add(mul(gaze, Math.cos(a)), add(mul(e1, Math.sin(a) * Math.cos(t)), mul(e2, Math.sin(a) * Math.sin(t))))); pos.push(...add(c, mul(d, r))); nrm.push(...d); col.push(...cc); } void k; });
   for (let k = 0; k + 1 < rings.length; k++) for (let i = 0; i < N; i++) { const a = k * N + i, b = k * N + (i + 1) % N, c2 = a + N, d = b + N; idx.push(a, c2, b, b, c2, d); }
@@ -364,9 +372,14 @@ async function build(ri, sheetDir) {
     if (wh > 0.5) {
       // lips, a little colour in the cheeks, the shade of the eye sockets and under the nose, the shadow of the hair's roots
       const lz = Math.abs(p[2]), lm = smooth(0.031, 0.02, lz) * smooth(0.014 - 0.006 * (lz / 0.03), 0.006 - 0.004 * (lz / 0.03), Math.abs(p[1] - lip[1] + 0.001)) * smooth(0.07, 0.09, p[0]);
-      c = c.map((x, k) => lerp(x, [0.82, 0.56, 0.52][k], 0.75 * lm));
-      for (const s of [1, -1]) { const g = G3(p, [0.09, HEAD_Y - 0.05, s * 0.05], [0.03, 0.022, 0.026]); c = c.map((x, k) => lerp(x, [1.08, 0.84, 0.8][k], 0.4 * g)); }
+      c = c.map((x, k) => lerp(x, [0.92, 0.49, 0.45][k], 0.85 * lm));
+      for (const s of [1, -1]) { const g = G3(p, [0.09, HEAD_Y - 0.05, s * 0.05], [0.03, 0.022, 0.026]); c = c.map((x, k) => lerp(x, [1, 0.77, 0.74][k], 0.72 * g)); }
       for (const s of [1, -1]) { const g = G3(p, [0.092, HEAD_Y - 0.012, s * 0.033], [0.014, 0.012, 0.02]); c = c.map((x) => x * (1 - 0.1 * g)); }
+      // Colour the thinner skin at the ears and the bridge. Contact shadows stay in the creases.
+      const ear = G3(p, [0.005, HEAD_Y - 0.043, Math.sign(p[2]) * 0.086], [0.027, 0.037, 0.019]);
+      const flush = 0.6 * ear * smooth(0.067, 0.088, lz) + 0.5 * G3(p, [0.121, HEAD_Y - 0.055, 0], [0.015, 0.018, 0.018]);
+      c[1] *= 1 - 0.33 * flush;
+      c[2] *= 1 - 0.24 * flush;
       const gn = G3(p, [0.11, HEAD_Y - 0.068, 0], [0.012, 0.006, 0.014]); c = c.map((x) => x * (1 - 0.25 * gn));
       const hl = p[1] - line(p); if (hl > -0.02) c = c.map((x) => x * lerp(1, 0.4, smooth(-0.02, 0.008, hl) ** 1.5));
       if (S.age) {
