@@ -9,7 +9,7 @@ latitude = 50
 declination = 12
 north = 60
 sun_energy = 2.1
-sky_energy = 0.6
+sky_energy = 0.68
 mie = 1.2
 sun_disk_intensity = 1.2
 ground_color = color(0.1, 0.09, 0.11, 1)
@@ -26,8 +26,8 @@ shadow_normal_bias = 0.02
 
 [node name="Env" parent="." type="WorldEnvironment"]
 ambient_color = color(0.78, 0.68, 0.82, 1)
-ambient_energy = 0.05
-hemi_energy = 1.65
+ambient_energy = 0.06
+hemi_energy = 1.75
 
 [node name="Fog" parent="." type="HeightFog"]
 density = 0.01
@@ -36,7 +36,7 @@ base_height = -48.8
 use_sky_color = true
 volumetric = true
 volumetric_distance = 48
-volumetric_ambient = 1.3
+volumetric_ambient = 1.15
 volumetric_albedo = color(0.8, 0.85, 1, 1)
 sun_scatter = 0.35
 sun_g = 0.8
@@ -48,7 +48,7 @@ sky_distance = 500
 tonemap = AGX
 exposure = 2.4
 bloom = true
-bloom_intensity = 0.06
+bloom_intensity = 0.1
 bloom_threshold = 1
 bloom_knee = 0.6
 ssao = true

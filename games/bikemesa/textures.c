@@ -396,3 +396,36 @@ void tex_free_all(void) {
     memset(s, 0, sizeof *s);
   }
 }
+
+/* The ribbon spans one tile across all lanes. Weather its edges and wear
+ * narrow paths through the grass, powder and grit. Keep the shared PBR
+ * set clean for scenery that happens to use the same material. */
+void tex_trail(t3_material *m, int kind) {
+  const uint8_t *base = tex_get(kind)->map->pixels;
+  uint8_t *px = malloc(N * N * 4);
+  if (!px) return;
+  bool loose = kind == TEX_DIRT || kind == TEX_SAND || kind == TEX_SNOW || kind == TEX_GRASS;
+  for (int y = 0; y < N; y++) {
+    float v = (y + .5f) / N, z = (2 * v - 1) * TRACK_HALF_W;
+    for (int x = 0; x < N; x++) {
+      float u = (x + .5f) / N;
+      float grit = fbm(u, v, 12, 3, 201) - .5f;
+      float drift = vnoise(u * 2, v * 8, 2, 202) - .5f;
+      float edge = smooth(clamp01((fabsf(z) - 1.52f + .35f * grit + .2f * drift) * 2.5f));
+      float d = fabsf(fabsf(z + .12f * drift + .05f * grit) - LANE_W);
+      float rut = smooth(clamp01(1 - fabsf(d - .5f * LANE_W) * 5 + .6f * grit));
+      float wear = rut * (loose ? .19f : .075f);
+      float shade = 1 - .32f * edge - wear + .09f * grit;
+      int i = 4 * (y * N + x);
+      for (int c = 0; c < 3; c++) {
+        float dust = kind == TEX_GRASS ? wear * (c == 0 ? .72f : .23f) : 0;
+        px[i+c] = b8(base[i+c] * (shade / 255) + dust);
+      }
+      px[i+3] = 255;
+    }
+  }
+  t3_texture *trail = finish(px, true);
+  t3_material_set_texture(m, T3_MAP, trail);
+  t3_release(trail);
+  free(px);
+}

@@ -19,7 +19,7 @@ env_update_angle = 2
 position = vec3(0, 0, 0)
 rotation = vec3(-0.65, -0.4, 0)
 color = color(0.48, 0.65, 1, 1)
-energy = 1.4
+energy = 2.1
 shadow = true
 shadow_size = 2048
 shadow_extent = 16
@@ -29,26 +29,26 @@ shadow_normal_bias = 0.02
 
 [node name="Env" parent="." type="WorldEnvironment"]
 ambient_color = color(0.38, 0.53, 0.85, 1)
-ambient_energy = 0.05
-hemi_energy = 0.8
+ambient_energy = 0.18
+hemi_energy = 1.05
 
 [node name="Fog" parent="." type="HeightFog"]
-density = 0.002
+density = 0.007
 height_falloff = 0.035
-base_height = -27.4
+base_height = -11.3
 use_sky_color = false
 color = color(0.04, 0.07, 0.12, 1)
 sun_scatter = 0.35
 sun_g = 0.8
 max_opacity = 0.7
-start_distance = 30
+start_distance = 14
 sky_distance = 500
 
 [node name="Post" parent="." type="PostProcess"]
 tonemap = AGX
 exposure = 1.25
 bloom = true
-bloom_intensity = 0.12
+bloom_intensity = 0.1
 bloom_threshold = 1
 bloom_knee = 0.6
 ssao = true

@@ -1307,7 +1307,16 @@ static void camera_frame(double alpha) {
   if (NRID == 1 && G.t && !strcmp(G.t->theme,"candy")) { d += 3; at.y += .7f; }
   float cork_view = G.state == GS_RIDE ? corkscrew_camera_weight(G.t, at.x, NULL) : 0;
   float stunt_view = G.state == GS_RIDE ? stunt_camera_weight(G.t, at.x, NULL) : 0;
-  t3_vec3 eye = { at.x - d * 0.16f, at.y + d * (city_view ? .18f : .36f - .18f * cork_view - .13f * stunt_view), at.z + d };
+  float pitch = city_view ? .18f : .36f - .18f*cork_view - .13f*stunt_view;
+  if (NRID == 1 && G.t && !city_view && strcmp(G.t->theme,"nightburbs") &&
+      (G.state == GS_RIDE || G.state == GS_COUNT)) {
+    /* Frame the ridge behind the rider. Keep the original overview
+     * through big jumps, where reading the landing comes first. */
+    float overview = fmaxf(fmaxf(cork_view,stunt_view),cw_smoothstep(12,18,d));
+    pitch += (.145f-pitch)*(1-overview);
+    at.y += .24f*(1-overview);
+  }
+  t3_vec3 eye = { at.x - d * .16f, at.y + d * pitch, at.z + d };
   if(NRID==1&&G.t&&!strcmp(G.t->theme,"nightburbs")&&(G.state==GS_RIDE||G.state==GS_COUNT))eye.y=at.y+d*(.12f-.195f*cw_smoothstep(13,18,d));
   if (G.state == GS_CHARACTER && NRID == 1 && G.slot[0] == SLOT_RIDER) eye.y = at.y + d*.16f;
   if (getenv("BIKEMESA_CAM_34")) eye = (t3_vec3){ at.x - d * 0.75f, at.y + d * 0.5f, d * 0.7f }; /* dev aid: a three-quarter view from ahead */

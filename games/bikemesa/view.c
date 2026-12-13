@@ -458,9 +458,9 @@ static void ribbon(t3_object *root, const track_desc *t, const theme *th) {
         int here = top.nv;
         mb_v(&top, (t3_vec3){ x, y - 0.05f, -W - 0.3f }, (t3_vec3){ n.x, n.y, -0.8f }, u, -0.1f, 1);
         mb_v(&top, (t3_vec3){ x, y, -W }, n, u, 0, 1);
-        mb_v(&top, (t3_vec3){ x, y, W - LIP }, n, u, 0.9f, 1);
-        mb_v(&top, (t3_vec3){ x, y - LIP * 0.4f, W - LIP * 0.2f }, (t3_vec3){ n.x, n.y * 0.6f, 0.7f }, u, 1.0f, 1);
-        mb_v(&top, (t3_vec3){ x, y - LIP, W }, (t3_vec3){ 0, 0, 1 }, u, 1.08f, 1);
+        mb_v(&top, (t3_vec3){ x, y, W - LIP }, n, u, 1 - LIP / (2 * W), 1);
+        mb_v(&top, (t3_vec3){ x, y - LIP * 0.4f, W - LIP * 0.2f }, (t3_vec3){ n.x, n.y * 0.6f, 0.7f }, u, .99f, 1);
+        mb_v(&top, (t3_vec3){ x, y - LIP, W }, (t3_vec3){ 0, 0, 1 }, u, 1, 1);
         if (last_top >= 0) for (int r = 0; r < 4; r++) {
           mb_t(&top, last_top + r, last_top + r + 1, here + r + 1);
           mb_t(&top, last_top + r, here + r + 1, here + r);
@@ -498,6 +498,7 @@ static void ribbon(t3_object *root, const track_desc *t, const theme *th) {
   bool city_slab = !strcmp(th->name, "neon") || !strcmp(th->name,"nightburbs");
   t3_material *mt = mat(th->top_tex, th->top, 1, 1,
                         city_slab ? .12f : 1.2f, city_slab ? .92f : th->top_rough);
+  tex_trail(mt, th->top_tex);
   t3_material *mf = mat(th->face_tex, th->face, 1, 1, !strcmp(th->name,"nightburbs")?.08f:1.3f, 0.95f);
   /* the surface tiles every 4 m along and once across */
   t3_geometry *gt = mb_done(&top), *gf = mb_done(&face);
@@ -637,7 +638,22 @@ static t3_geometry *geo_mesa(float r, float h) {
 }
 static t3_geometry *geo_peak(float r, float h) {
   t3_vec2 p[] = { { r, 0 }, { r * 0.7f, h * 0.35f }, { r * 0.38f, h * 0.7f }, { r * 0.12f, h * 0.95f }, { 0, h } };
-  return t3_lathe_geometry_new(p, (int)CW_ARRAY_LEN(p), 7, 0, 6.2831853f);
+  /* Skew the summit and break the circular contour into buttresses.
+   * Placement rotates each ridge without advancing the prop RNG. */
+  t3_geometry *g = t3_lathe_geometry_new(p, (int)CW_ARRAY_LEN(p), 12, 0, 6.2831853f);
+  t3_attribute *pos = g->attributes[T3_ATTR_POSITION];
+  float *xyz = pos->array;
+  for (int i = 0; i < pos->count; i++) {
+    float *v = xyz + 3*i;
+    float y = v[1] / h;
+    float flute = cw_sin((v[0] - v[2]) * 6 / r + y * 2);
+    v[0] = v[0] * (1.48f + .38f * flute) + r * y * y * .53f;
+    v[2] *= 1 + .29f * flute;
+    v[1] *= .91f + .09f * flute;
+  }
+  pos->version++;
+  t3_geometry_compute_vertex_normals(g);
+  return g;
 }
 
 /* draw false: the backdrop terrain stands in (backdrop.c); the placement
@@ -740,8 +756,13 @@ static float bank_y(float x, float z, int kind) {
   if (kind == 3) return base - .08f - 3.5f * cw_clampf(d / 4, 0, 1);
   if (kind == 2) return near + (ground_at(x) - near) * cw_clampf(d / 1.2f, 0, 1) - 1.8f * cw_clampf(d / 1.2f, 0, 1);
   float und = 1.6f * cw_sin(x * 0.11f + z * 0.07f) + 0.9f * cw_sin(x * 0.27f - z * 0.19f + 1.3f) + 0.35f * cw_sin(x * 0.9f + z * 0.6f);
-  float dd = d < 10 ? d : 10, far = d > 10 ? d - 10 : 0;
-  float rise = kind == 1 ? dd * 0.4f + far * 0.25f : kind == 2 ? d * 0.04f : dd * 0.22f + far * 0.06f;
+  /* A low saddle opens views of the distant terrain. Fade the short
+   * ripples into broad spurs along the outer slope. */
+  float rim = cw_smoothstep(3.5f,20,d);
+  float spur = cw_sin(x*.039f+z*.065f)+.52f*cw_sin(x*.086f-z*.047f);
+  float rise = (kind == 1 ? .31f : .20f)*fminf(d,6) +
+               rim*((kind == 1 ? 2.3f : 1.6f)*spur-.095f*d);
+  und *= 1-.60f*rim;
   return base - 0.06f + rise + und * cw_clampf(d / 6, 0, 1) + (d > 0 ? cw_clampf(d * 0.6f, 0, 0.3f) : 0);
 }
 
@@ -780,6 +801,10 @@ static void bank(t3_object *root, const track_desc *t, const theme *th) {
   if (!strcmp(th->name, "circus") || !strcmp(th->name, "toybox")) {
     bank_tex = TEX_GRASS;
     pale[0] = 0.48f; pale[1] = 0.68f; pale[2] = 0.48f;
+  }
+  if (!strcmp(th->name,"coast")) {
+    bank_tex = TEX_MOSS;
+    pale[0] = .35f; pale[1] = .52f; pale[2] = .51f;
   }
   if (!strcmp(th->name,"nightburbs")) {bank_tex=TEX_GRASS;pale[0]=.18f;pale[1]=.29f;pale[2]=.24f;}
   if (!strcmp(th->name,"autumn")) {
@@ -1405,6 +1430,47 @@ static t3_geometry *autumn_leaf_cluster(void) {
   return mb_done(&b);
 }
 
+/* One shared skirt per tier. Alternate the tips and the recesses
+ * between them, then turn successive whorls around the trunk. */
+static t3_geometry *pine_boughs(void) {
+  t3_vec2 profile[] = {{0,-.25f},{1,-.48f},{.56f,-.08f},{.16f,.32f},{0,.5f}};
+  t3_geometry *g = t3_lathe_geometry_new(profile, CW_ARRAY_LEN(profile), 22, 0, 6.2831853f);
+  t3_attribute *pos = g->attributes[T3_ATTR_POSITION];
+  float *xyz = pos->array;
+  for (int i = 0; i < pos->count; i++) {
+    float *v = xyz + 3*i;
+    float a = cw_atan2(v[0], v[2]);
+    float tip = .5f + .5f*cw_cos(11*a);
+    float spread = .58f + .42f*tip + .12f*cw_sin(5*a);
+    v[1] += (v[0]*v[0] + v[2]*v[2]) * (.22f*(1-tip) + .08f*cw_sin(3*a));
+    v[0] *= spread;
+    v[2] *= spread;
+  }
+  pos->version++;
+  t3_geometry_compute_vertex_normals(g);
+  return g;
+}
+
+/* Folded blade with an arched spine. Share it across all palm crowns. */
+static t3_geometry *palm_leaf(void) {
+  mb b = {0};
+  for (int i = 0; i <= 12; i++) {
+    float t = i / 12.f, y = t*(2.8f - 3.65f*t);
+    float w = (.045f + .43f*cw_sin(3.1415927f*t)) * (i%2 ? .74f : 1);
+    for (int j = -1; j <= 1; j++) {
+      int k = mb_v(&b, (t3_vec3){2.8f*t, y - j*j*w*.52f, j*w},
+                   (t3_vec3){7.3f*t - 2.8f, 2.8f, j*1.4f}, t, .5f*(j+1), 1);
+      if (i && j > -1) {
+        mb_t(&b, k-4, k-3, k);
+        mb_t(&b, k-4, k, k-1);
+        mb_t(&b, k-4, k, k-3);
+        mb_t(&b, k-4, k-1, k);
+      }
+    }
+  }
+  return mb_done(&b);
+}
+
 static void tree(t3_object *root, t3_geometry *trunk, t3_geometry *crown, t3_material *bark, t3_material *leaves, float x, float y,
                  float z, float h, float r, bool conifer) {
   t3_mesh *tk = add(root, trunk, bark, true);
@@ -1416,6 +1482,7 @@ static void tree(t3_object *root, t3_geometry *trunk, t3_geometry *crown, t3_mat
       float f = 1 - k * 0.25f;
       c->base.position = (t3_vec3){ x, y + h * (0.45f + k * 0.2f), z };
       c->base.scale = (t3_vec3){ r * f, h * 0.45f, r * f };
+      t3_object_set_rotation(&c->base, 0, x + 2.4f*k, 0);
     }
   } else {
     /* Keep the same nine placement RNG samples as the old three-lobe crown,
@@ -1460,7 +1527,7 @@ static void props(t3_object *root, const track_desc *t, const theme *th) {
     float leaf[3] = { 0.42f, 0.55f, 0.4f };
     if (!strcmp(n, "alpine")) leaf[0] = 0.55f, leaf[1] = 0.66f, leaf[2] = 0.58f;
     t3_material *needles = mat(TEX_LEAVES, leaf, 2, 2, 1.2f, 0.85f);
-    t3_geometry *cone = t3_cone_geometry_new(1, 1, 9, 1, false);
+    t3_geometry *cone = pine_boughs();
     for (int i = 0; i < 70; i++) {
       float x = -30 + rnd() * (t->length + 60), z = -TRACK_HALF_W - 3 - rnd() * 40, h = 3 + rnd() * 4, r = 1 + rnd() * 0.8f;
       if(!strcmp(n,"coast")&&((fabsf(x-t->finish_x*.55f)<5+r&&fabsf(z+5.5f)<4+r)||(fabsf(x-t->finish_x*.82f)<6+r&&fabsf(z+6)<4+r)))continue;
@@ -2065,6 +2132,7 @@ static void props2(t3_object *root, const track_desc *t, const theme *th) {
     redm->color = lin(0.9f, 0.18f, 0.12f);
     redm->roughness = 0.4f;
     redm->clearcoat = 1;
+    t3_geometry *leaf = palm_leaf();
     for (int i = 0; i < 40; i++) { /* palms: a leaning segmented trunk, a crown of fronds */
       float x = -20 + rnd() * (t->length + 40), z = -TRACK_HALF_W - 3 - rnd() * 25, h = 5 + rnd() * 3, lean = (rnd() - 0.5f) * 0.5f;
       if((fabsf(x-t->finish_x*.48f)<5&&fabsf(z+5.2f)<4)||(fabsf(x-t->finish_x*.8f)<5&&fabsf(z+5)<3))continue;
@@ -2079,13 +2147,14 @@ static void props2(t3_object *root, const track_desc *t, const theme *th) {
         py += cw_cos(a) * l;
       }
       for (int k = 0; k < 7; k++) {
-        float a = k * 0.8975979f;
-        t3_mesh *f = add(root, cone4, frond, true);
-        f->base.position = (t3_vec3){ px + cw_cos(a) * 1.1f, py - 0.25f, z + cw_sin(a) * 1.1f };
-        f->base.scale = (t3_vec3){ 0.35f, 2.4f, 0.06f };
-        t3_object_set_rotation(&f->base, 0, -a, 1.2f);
+        float a = k * .8975979f + x, reach = .86f + .18f*cw_sin(3*a);
+        t3_mesh *f = add(root, leaf, frond, true);
+        f->base.position = (t3_vec3){px, py, z};
+        f->base.scale = (t3_vec3){reach, 1, reach};
+        t3_object_set_rotation(&f->base, 0, -a, .31f*cw_cos(2*a));
       }
     }
+    t3_release(leaf);
     for (float x = 40; x < t->length; x += 110) { /* lifeguard towers */
       float z = -TRACK_HALF_W - 5, y = bank_y(x, z, kind);
       for (int k = 0; k < 4; k++) {

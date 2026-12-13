@@ -345,6 +345,7 @@ enum { TEX_ROCK, TEX_DIRT, TEX_GRASS, TEX_SANDSTONE, TEX_SNOW, TEX_ASPHALT, TEX_
        TEX_MOSS, TEX_METAL, TEX_FABRIC, TEX_FLAKE, TEX_COTTON, TEX_GRANITE, TEX_BASALT, TEX_MOSSROCK, TEX_CONCRETE, TEX_KINDS };
 typedef struct tex_set { t3_texture *map, *normal, *rough, *ao; } tex_set;
 const tex_set *tex_get(int kind);
+void tex_trail(t3_material *m, int kind);
 void tex_apply(t3_material *m, int kind, float rx, float ry, float normal_scale, float ao_intensity);
 void tex_free_all(void);
 extern uint32_t tex_hash;
