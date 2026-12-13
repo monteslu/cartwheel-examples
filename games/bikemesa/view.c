@@ -437,6 +437,31 @@ static void ramps_build(t3_object *root, const track_desc *t, const theme *th) {
   t3_release(wood), t3_release(dark), t3_release(paint);
 }
 
+static float noise3(float x, float y, float z, uint32_t seed);
+
+/* Keep the riding line and the gap end caps fixed. Under the rim, cut
+ * back the soil, then let broken stone shelves catch the light again.
+ * Constructed courses get a straight fascia with a recessed joint. */
+enum { FACE_ROWS = 6 };
+static void roadside(mb *face, const theme *th, float x, float rim, float bottom, float end_dist, bool first) {
+  bool built = th->face_tex == TEX_CONCRETE || th->face_tex == TEX_METAL || th->face_tex == TEX_WOOD;
+  float fade = cw_smoothstep(0, 1, end_dist);
+  float block = built ? 0 : noise3(x * .62f, rim * .34f, 0, 281) - .5f;
+  float chip = built ? 0 : noise3(x * 2.7f, rim, 0, 283) - .5f;
+  float depth[FACE_ROWS] = { 0, .13f, .24f, .58f + block * .49f, 1.42f + chip * .64f, rim - bottom };
+  float offset[FACE_ROWS] = { 0, -.14f + chip * .14f, -.14f + block * .23f,
+    built ? 0 : .14f + block * .78f, built ? 0 : .08f + chip * .41f, 0 };
+  for (int r = 0; r < FACE_ROWS; r++) {
+    float z = TRACK_HALF_W + 1.5f * depth[r] / (rim - bottom) + fade * offset[r];
+    float y = rim - depth[r];
+    int v = mb_v(face, (t3_vec3){ x, y, z }, (t3_vec3){ 0, 0, 1 }, x / 5, y / 5, 1);
+    if (r && !first) {
+      mb_t(face, v - FACE_ROWS - 1, v - FACE_ROWS, v);
+      mb_t(face, v - FACE_ROWS - 1, v, v - 1);
+    }
+  }
+}
+
 static void ribbon(t3_object *root, const track_desc *t, const theme *th) {
   mb top = { 0 }, face = { 0 };
   float bottom = t->min_y - 60;
@@ -444,7 +469,7 @@ static void ribbon(t3_object *root, const track_desc *t, const theme *th) {
   for (int i = 0; i < t->piece_count; i++) {
     const track_piece *pc = &t->pieces[i];
     const float *p = pc->pts;
-    int base_f = face.nv, last_top = -1;
+    int last_top = -1;
     for (int k = 0; k < pc->count; k++) {
       float x = p[k * 2], y = p[k * 2 + 1];
       int a = k > 0 ? k - 1 : k, c = k < pc->count - 1 ? k + 1 : k;
@@ -467,14 +492,7 @@ static void ribbon(t3_object *root, const track_desc *t, const theme *th) {
         }
         last_top = here;
       } else last_top = -1;
-      /* the face: below the lip down to the bedrock */
-      mb_v(&face, (t3_vec3){ x, y - LIP, W }, (t3_vec3){ n.x * 0.3f, 0, 1 }, x / 5, (y - LIP) / 5, 1);
-      mb_v(&face, (t3_vec3){ x, bottom, W + 1.5f }, (t3_vec3){ 0, 0, 1 }, x / 5, bottom / 5, 1);
-      if (k > 0) {
-        int f0 = base_f + (k - 1) * 2, f1 = base_f + k * 2;
-        mb_t(&face, f0, f0 + 1, f1 + 1);
-        mb_t(&face, f0, f1 + 1, f1);
-      }
+      roadside(&face, th, x, y - LIP, bottom, fminf(x - p[0], p[2 * (pc->count - 1)] - x), k == 0);
     }
     /* the piece's ends: cliff walls facing out of the gaps */
     for (int e = 0; e < 2; e++) {
@@ -496,12 +514,15 @@ static void ribbon(t3_object *root, const track_desc *t, const theme *th) {
   /* City concrete is a compact riding slab; rubble-strength normals made
    * every aggregate fleck catch streetlights like polished loose gravel. */
   bool city_slab = !strcmp(th->name, "neon") || !strcmp(th->name,"nightburbs");
-  t3_material *mt = mat(th->top_tex, th->top, 1, 1,
-                        city_slab ? .12f : 1.2f, city_slab ? .92f : th->top_rough);
+  /* Packed sand on the riding line has much less relief than loose dunes. */
+  float top_scale = city_slab ? .12f : th->top_tex == TEX_SAND ? .23f : 1.2f;
+  t3_material *mt = mat(th->top_tex, th->top, 1, 1, top_scale, city_slab ? .92f : th->top_rough);
   tex_trail(mt, th->top_tex);
-  t3_material *mf = mat(th->face_tex, th->face, 1, 1, !strcmp(th->name,"nightburbs")?.08f:1.3f, 0.95f);
+  float face_scale = !strcmp(th->name, "nightburbs") ? .08f : th->face_tex == TEX_SANDSTONE ? .46f : .95f;
+  t3_material *mf = mat(th->face_tex, th->face, 1, 1, face_scale, .95f);
   /* the surface tiles every 4 m along and once across */
   t3_geometry *gt = mb_done(&top), *gf = mb_done(&face);
+  t3_geometry_compute_vertex_normals(gf);
   add(root, gt, mt, true);
   add(root, gf, mf, true);
   t3_release(gt);
@@ -830,7 +851,7 @@ static void bank(t3_object *root, const track_desc *t, const theme *th) {
         }
       }
     }
-    t3_material *m = mat(bank_tex, pale, 1, 1, 0.6f, 1);
+    t3_material *m = mat(bank_tex, pale, 1, 1, bank_tex == TEX_SAND ? .36f : .6f, 1);
     if (part) far_mat(m);
     t3_geometry *g = mb_done(&b);
     add(root, g, m, false);
@@ -1271,6 +1292,33 @@ static void flags_wave(float dt) {
   }
 }
 
+/* Fold the stripes along the centre seam. Each band has its own
+ * vertices so the ink stays sharp even at the tips of the chevrons. */
+static t3_geometry *race_pennant(void) {
+  mb b = { .colors = true };
+  const float stops[] = { 0, .07f, .28f, .42f, .56f, .70f, .94f, 1 };
+  const float gold[] = { 1, .54f, .014f }, ink[] = { .012f, .022f, .047f }, ivory[] = { 1, .96f, .76f };
+  const float *bands[] = { ink, gold, ink, ivory, ink, gold, ink };
+  for (int i = 0; i < (int)CW_ARRAY_LEN(bands); i++) {
+    int base = b.nv;
+    for (int j = -1; j <= 1; j++) {
+      for (int k = i; k <= i + 1; k++) {
+        float u = stops[k];
+        float x = u * 1.46f + (j == 0 && k > 1 ? .26f : 0);
+        float y = j * (.46f - .15f * u) - .12f * u * (1 - u);
+        float z = .115f * cw_sin(6 * u) + .055f * j * u;
+        int v = mb_v(&b, (t3_vec3){ x, y, z }, (t3_vec3){ -.69f * cw_cos(6 * u), -.15f * u, 1 }, u, 0, 1);
+        memcpy(b.col + v * 3, bands[i], sizeof gold);
+      }
+    }
+    for (int a = base; a <= base + 2; a += 2) {
+      mb_t(&b, a, a + 1, a + 3);
+      mb_t(&b, a, a + 3, a + 2);
+    }
+  }
+  return mb_done(&b);
+}
+
 static void markers(t3_object *root, const track_desc *t) {
   t3_material *post = t3_mesh_physical_material_new(0xffffff);
   post->color = lin(0.95f, 0.95f, 0.97f);
@@ -1327,26 +1375,28 @@ static void markers(t3_object *root, const track_desc *t) {
   t3_release(metal);
   /* checkpoints: a pennant on a pole at the back edge */
   t3_material *flag = t3_mesh_physical_material_new(0xffffff);
-  flag->color = lin(1, 0.8f, 0.15f);
-  flag->emissive = lin(1, 0.7f, 0.1f);
-  flag->emissive_intensity = 0.8f;
-  flag->sheen = 1;
-  flag->sheen_color = lin(1, 0.9f, 0.6f);
-  flag->side = T3_DOUBLE_SIDE;
+  flag->vertex_colors = true;
+  flag->roughness = .78f;
+  flag->sheen = .35f;
+  flag->sheen_color = lin(.5f, .42f, .3f);
   /* City storefronts sit behind the track. Low roadside pennants mark the
    * checkpoints without covering their fascia lettering in the riding view. */
   float checkpoint_height=!strcmp(t->theme,"neon")?1.9f:3.2f;
   t3_geometry *pole = t3_cylinder_geometry_new(0.05f, 0.06f, checkpoint_height, 10, 1, false);
-  t3_geometry *pen = t3_cone_geometry_new(0.45f, 1.4f, 3, 1, false);
+  t3_geometry *pen = race_pennant();
+  t3_geometry *collar = t3_cylinder_geometry_new(.078f, .078f, .11f, 10, 1, false);
   for (int i = 0; i < t->check_count; i++) {
     float x = t->checks[i * 2], y = t->checks[i * 2 + 1];
     t3_mesh *p = add(root, pole, post, true);
     p->base.position = (t3_vec3){ x, y + checkpoint_height*.5f, -TRACK_HALF_W - 0.1f };
     t3_mesh *f = add(root, pen, flag, true);
-    f->base.position = (t3_vec3){ x + 0.7f, y + checkpoint_height-.35f, -TRACK_HALF_W - 0.1f };
-    f->base.scale = (t3_vec3){ 1, 1, 0.08f };
-    t3_object_set_rotation(&f->base, 0, 0, -1.5707963f);
+    f->base.position = (t3_vec3){ x + .05f, y + checkpoint_height - .52f, p->base.position.z };
+    for (int band = 0; band < 2; band++) {
+      t3_mesh *ring = add(root, collar, banner, true);
+      ring->base.position = (t3_vec3){ x, y + checkpoint_height - .09f - .86f * band, p->base.position.z };
+    }
   }
+  t3_release(collar);
   t3_release(pole);
   t3_release(pen);
   t3_release(flag);
