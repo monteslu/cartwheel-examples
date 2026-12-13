@@ -3,6 +3,10 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## 0.41.0
+
+- **Bike Mesa** relights all 19 courses and opens up the riding view.
+
 ## v0.40.1
 
 - **Every game**: The examples build against Cartwheel Engine v0.127.4 (from v0.127.3). On WebGPU the engine now sends large geometry, index and instance buffers to the GPU in parts of 4 MiB, where one very large write on a scene change could stop the game. A light turned down to zero no longer takes one of the places among the lights that shine through volumetric fog, so the lit ones after it show in the fog. The engine's CHANGELOG lists each change.
