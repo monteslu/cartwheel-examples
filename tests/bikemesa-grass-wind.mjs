@@ -1,8 +1,8 @@
 // Bikemesa's verge grass sways in the wind, drawn on the GPU by the engine's foliage wind (cartwheel/foliage.h): the
 // tufts' instance matrices are their rest poses, written once. On the built cart through romdev, GL and WebGPU, on
-// track 1 with the rider waiting at the start (nothing else moves on screen):
+// track 1 with the rider waiting at the start:
 //   1. two frames 15 frames apart differ (luminance step over 6) in at least 2 % of the verge band's pixels (the band under the clock and
-//      the start flag, the rider left out): the grass moves;
+//      the start flag, the rider and moving shadows left out): the grass moves;
 //   2. no program is missing (cw.three.missing 0).
 // CONTROL: sw still_grass 1 (the wind's strength 0) must leave the frames all but equal (under 0.3 %), so check 1 can
 // fail. Frames for a look are kept in out/bikemesa-grass-wind.
@@ -49,15 +49,17 @@ const tool = async (name, args) => {
 const cmd = async (text, maxFrames = 8) => (await tool('wasm', { op: 'command', text, maxFrames })).reply;
 const shot = async (name) => { const p = join(OUT, name); await tool('frame', { op: 'screenshot', path: p }); return readImage(p); };
 const lum = (img, i) => 0.2126 * img.rgba[4 * i] + 0.7152 * img.rgba[4 * i + 1] + 0.0722 * img.rgba[4 * i + 2];
-// the verge band (rows 340 to 1000 of 1080: under the clock and the start flag, over the prompts), the rider left
-// out (he breathes), as a share of its pixels
+// the verge band (rows 340 to 1000 of 1080: under the clock and the start flag, over the prompts), excluding the breathing
+// rider, bike and rider shadow. The low sun also projects the waving flag onto the bank to the right of its pole.
 function changed(a, b) {
-  const k = a.h / 1080, y0 = Math.round(340 * k), y1 = Math.round(1000 * k), rx0 = Math.round(830 * k), rx1 = Math.round(1060 * k);
-  const ry0 = Math.round(430 * k), ry1 = Math.round(700 * k);
+  const k = a.h / 1080, y0 = Math.round(340 * k), y1 = Math.round(1000 * k), rx0 = Math.round(825 * k), rx1 = Math.round(1090 * k);
+  const ry0 = Math.round(430 * k), ry1 = Math.round(795 * k);
+  const fx0 = Math.round(1140 * k), fx1 = Math.round(1320 * k), fy1 = Math.round(560 * k);
   let n = 0, t = 0;
   for (let y = y0; y < y1; y++)
     for (let x = 0; x < a.w; x++) {
       if (x >= rx0 && x < rx1 && y >= ry0 && y < ry1) continue;
+      if (x >= fx0 && x < fx1 && y < fy1) continue;
       const i = y * a.w + x;
       t++, n += Math.abs(lum(a, i) - lum(b, i)) > 6;
     }
