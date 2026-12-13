@@ -3,6 +3,10 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## v0.40.1
+
+- **Every game**: The examples build against Cartwheel Engine v0.127.4 (from v0.127.3). On WebGPU the engine now sends large geometry, index and instance buffers to the GPU in parts of 4 MiB, where one very large write on a scene change could stop the game. A light turned down to zero no longer takes one of the places among the lights that shine through volumetric fog, so the lit ones after it show in the fog. The engine's CHANGELOG lists each change.
+
 ## v0.40.0
 
 - **Bike Mesa** riders have new facial and limb details, relaxed hands and planted feet on the selection screen. Their ankles follow the pedals, their shoulders shift with effort, and their arms flex on landing. On jumps, riders on chain-driven bikes level the pedals before resuming the stroke.
