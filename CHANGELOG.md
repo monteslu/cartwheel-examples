@@ -3,6 +3,12 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## 0.43.0
+
+- **Bike Mesa**: the first rider has a slimmer profile at the waistband and a trimmed chin beard, and the cover, icon and screenshots show more of the course.
+- **Chromite**: the deck's pipes and channels line up, the stages gain solar arrays and foundry crust, and the stripe across the orbital ocean is gone.
+- **Every game**: built against Cartwheel Engine v0.127.5. On WebGPU, characters whose skeletons differ by a few bones, and morphed meshes of any size, now share shader programs, so new characters cause fewer first-draw stalls.
+
 ## 0.42.0
 
 - **Bike Mesa**: the roadside below the riding line breaks into stone shelves on natural courses and recessed joints on built ones. Packed sand is softer, folded cloth chevrons replace the flat checkpoint cones, and the masts have reflective collars.
