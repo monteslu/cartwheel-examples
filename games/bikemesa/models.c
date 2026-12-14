@@ -75,9 +75,9 @@ void models_set_selection(int idx, int character, int bike, int color) {
  * tube down to the seat tube with a fold hinge in its middle, a rear triangle
  * that pivots under the seat tube, a long telescoping seat post and a tall
  * folding stem to flat bars. No names, logos or decals. */
-static const t3_vec2 BB = { 0, 0 }, RA = { -0.46f, -0.05f }, FA = { 0.56f, -0.05f }, ST = { -0.1f, 0.4f },
-                     SADDLE = { -0.2f, 0.76f }, HT_TOP = { 0.42f, 0.48f }, HT_BOT = { 0.47f, 0.3f }, BARS = { 0.42f, 1.0f },
-                     PIVOT = { -0.06f, 0.12f };
+static const t3_vec2 BB = { 0, 0 }, RA = { -0.46f, -0.05f }, FA = { 0.56f, -0.05f }, ST = { -.055f, .20f },
+                     SADDLE = { -0.2f, 0.76f }, HT_TOP = { 0.44f, 0.31f }, HT_BOT = { 0.48f, 0.195f }, BARS = { 0.42f, 1.0f },
+                     PIVOT = { -0.065f, 0.01f };
 
 static t3_mesh *mesh(t3_object *parent, t3_geometry *g, t3_material *m) {
   t3_mesh *me = t3_mesh_new(g, m);
@@ -358,10 +358,12 @@ static void mudguard(t3_object *f, const mats *m, t3_vec2 axle, float a0, float 
  * post, stem and bars, guards, the carrier block and the drivetrain */
 static t3_object *build_frame(const mats *m, t3_geometry *cyl) {
   t3_object *f = t3_group_new();
-  /* the main tube sweeps from the head tube down and back to the seat tube */
-  t3_vec2 mid = { 0.2f, 0.36f };
-  bent_tube(f, cyl, m->paint, HT_BOT, (t3_vec2){ 0.34f, 0.38f }, mid, 0.026f, 0, 4);
-  bent_tube(f, cyl, m->paint, mid, (t3_vec2){ 0.05f, 0.36f }, ST, 0.026f, 0, 4);
+  /* C Line profile: the low beam rises from the seat tube and levels
+   * out before the hinge. The short brace meets it above the crank. */
+  t3_vec2 mid = { .30f, .27f }, collar = { -.088f, .32f };
+  bent_tube(f, cyl, m->paint, ST, (t3_vec2){ .07f, .28f }, mid, .028f, 0, 8);
+  tube(f, cyl, m->paint, mid, (t3_vec2){ .46f, .264f }, .028f, 0);
+  tube(f, cyl, m->paint, BB, (t3_vec2){ .075f, .25f }, .018f, 0);
   /* the fold hinge: a clamp block and its lever on the near side */
   t3_geometry *hinge = t3_box_geometry_new(0.07f, 0.075f, 0.075f, 1, 1, 1);
   t3_mesh *hb = mesh(f, hinge, m->alloy);
@@ -371,28 +373,32 @@ static t3_object *build_frame(const mats *m, t3_geometry *cyl) {
   t3_mesh *lv = mesh(f, lever, m->black);
   lv->base.position = (t3_vec3){ mid.x + 0.02f, mid.y - 0.02f, 0.05f };
   t3_object_set_rotation(&lv->base, 0, 0, -0.25f);
-  /* the seat tube, short, from the rear pivot up past the main tube */
-  tube(f, cyl, m->paint, PIVOT, ST, 0.025f, 0);
-  tube(f, cyl, m->paint, ST, (t3_vec2){ ST.x - 0.035f, ST.y + 0.08f }, 0.027f, 0);
+  tube(f, cyl, m->paint, BB, collar, .026f, 0);
+  tube(f, cyl, m->black, (t3_vec2){ -.084f, .305f }, collar, .031f, 0);
   /* the head tube with the carrier block on its front */
   tube(f, cyl, m->paint, HT_BOT, HT_TOP, 0.03f, 0);
   t3_geometry *block = t3_box_geometry_new(0.06f, 0.07f, 0.11f, 1, 1, 1);
   t3_mesh *cb = mesh(f, block, m->black);
   cb->base.position = (t3_vec3){ HT_TOP.x + 0.05f, HT_TOP.y - 0.04f, 0 };
-  /* the rear triangle: stays from the pivot and the seat tube to the axle */
-  for (int s2 = -1; s2 <= 1; s2 += 2) {
-    tube(f, cyl, m->paint, PIVOT, RA, 0.014f, 0.045f * s2);
-    tube(f, cyl, m->paint, (t3_vec2){ ST.x - 0.01f, ST.y - 0.12f }, RA, 0.012f, 0.04f * s2);
-    tube(f, cyl, m->paint, HT_BOT, FA, 0.015f, 0.045f * s2); /* fork blades */
+  /* The rear triangle folds at the crank. An elastomer bridges its
+   * upper end to the back of the seat tube. */
+  t3_vec2 bridge = { -.15f, .184f };
+  tube(f, cyl, m->rubber, bridge, ST, .029f, 0);
+  tube3(f, cyl, m->paint, (t3_vec3){ bridge.x, bridge.y, -.048f }, (t3_vec3){ bridge.x, bridge.y, .048f }, .016f);
+  tube3(f, cyl, m->alloy, (t3_vec3){ PIVOT.x, PIVOT.y, -.05f }, (t3_vec3){ PIVOT.x, PIVOT.y, .05f }, .019f);
+  for (int side = -1; side <= 1; side += 2) {
+    float z = .048f * side;
+    tube(f, cyl, m->paint, PIVOT, RA, .014f, z);
+    tube(f, cyl, m->paint, bridge, RA, .012f, z);
+    tube(f, cyl, m->paint, HT_BOT, FA, .015f, z);
   }
-  /* the long telescoping seat post: a thick lower tube, a thinner upper one */
-  tube(f, cyl, m->alloy, (t3_vec2){ ST.x - 0.035f, ST.y + 0.08f }, (t3_vec2){ -0.16f, 0.6f }, 0.017f, 0);
-  tube(f, cyl, m->alloy, (t3_vec2){ -0.16f, 0.6f }, (t3_vec2){ SADDLE.x + 0.01f, SADDLE.y - 0.03f }, 0.014f, 0);
-  /* the tall folding stem: hinge block at the head tube, then up to the bars */
+  tube3(f, cyl, m->paint, (t3_vec3){ HT_BOT.x, HT_BOT.y, -.05f }, (t3_vec3){ HT_BOT.x, HT_BOT.y, .05f }, .021f);
+  tube(f, cyl, m->alloy, collar, (t3_vec2){ -.16f, .60f }, .017f, 0);
+  tube(f, cyl, m->alloy, (t3_vec2){ -.16f, .60f }, SADDLE, .014f, 0);
   t3_mesh *sh = mesh(f, hinge, m->alloy);
-  sh->base.position = (t3_vec3){ HT_TOP.x, HT_TOP.y + 0.04f, 0 };
-  sh->base.scale = (t3_vec3){ 0.7f, 0.6f, 0.7f };
-  tube(f, cyl, m->paint, (t3_vec2){ HT_TOP.x, HT_TOP.y + 0.06f }, BARS, 0.022f, 0);
+  sh->base.position = (t3_vec3){ .434f, .33f, 0 };
+  sh->base.scale = (t3_vec3){ .75f, .68f, .75f };
+  bent_tube(f, cyl, m->paint, (t3_vec2){ .43f, .34f }, (t3_vec2){ .33f, .81f }, BARS, .019f, 0, 8);
   /* flat bars across, grips at the ends */
   t3_geometry *bar = t3_cylinder_geometry_new(0.012f, 0.012f, 0.56f, 12, 1, false);
   t3_mesh *b = mesh(f, bar, m->black);
@@ -438,9 +444,9 @@ static t3_object *build_full_frame(const mats *m, t3_geometry *cyl, int model, b
   t3_object *f = t3_group_new();
   bool cruiser = model == BIKE_CRUISER;
   t3_vec2 ra = { fit.rear_axle.x, fit.rear_axle.y }, fa = { fit.front_axle.x, fit.front_axle.y };
-  t3_vec2 seat = cruiser ? (t3_vec2){-.13f,.43f} : (t3_vec2){-.12f,.53f};
-  t3_vec2 head_lo = cruiser ? (t3_vec2){.50f,.38f} : (t3_vec2){.55f,.43f};
-  t3_vec2 head_hi = cruiser ? (t3_vec2){.57f,.61f} : (t3_vec2){.57f,.65f};
+  t3_vec2 seat = cruiser ? (t3_vec2){-.13f,.43f} : (t3_vec2){-.173f,.56f};
+  t3_vec2 head_lo = cruiser ? (t3_vec2){.50f,.38f} : (t3_vec2){.56f,.39f};
+  t3_vec2 head_hi = cruiser ? (t3_vec2){.57f,.61f} : (t3_vec2){.50f,.66f};
   if (cruiser) {
     /* The reference's two sweeping red beams and inset cream tank. */
     bent_tube(f,cyl,m->paint,head_hi,(t3_vec2){.10f,.68f},seat,.027f,.00f,8);
@@ -482,30 +488,38 @@ static t3_object *build_full_frame(const mats *m, t3_geometry *cyl, int model, b
         tube(f,cyl,i&1?m->paint:m->sole,a,b,.0027f,.27f*side);
       }
   } else {
-    /* The newer mid-bar reference joins the seat tube below the saddle and
-     * rises toward the head tube, with clear open space above it. */
-    tube(f,cyl,m->paint,(t3_vec2){seat.x,.32f},head_hi,.022f,0);
-    tube(f,cyl,m->paint,head_lo,(t3_vec2){0,0},.027f,0);
-    tube(f,cyl,m->paint,seat,(t3_vec2){0,0},.023f,0);
-    t3_geometry *battery=t3_box_geometry_new(.43f,.085f,.10f,1,1,1);
+    /* RadMission mid-step. Keep the top tube clear of the battery,
+     * which sits on a rail parallel to the down tube. */
+    tube(f,cyl,m->paint,(t3_vec2){seat.x*.5f,seat.y*.5f},(t3_vec2){.51f,.62f},.020f,0);
+    tube(f,cyl,m->paint,head_lo,BB,.031f,0);
+    tube(f,cyl,m->paint,seat,BB,.023f,0);
+    float angle = cw_atan2(head_lo.y, head_lo.x);
+    float dx = cw_cos(angle), dy = cw_sin(angle);
+    tube(f,cyl,m->black,(t3_vec2){.022f,.058f},(t3_vec2){.39f,.315f},.014f,0);
+    t3_geometry *battery=t3_box_geometry_new(.42f,.092f,.105f,1,1,1);
     t3_mesh *bm=mesh(f,battery,m->black);
-    bm->base.position=(t3_vec3){.26f,.25f,.02f};
-    t3_object_set_rotation(&bm->base,0,0,.72f);
+    bm->base.position=(t3_vec3){.33f*dx-.085f*dy,.33f*dy+.085f*dx,0};
+    t3_object_set_rotation(&bm->base,0,0,angle);
     t3_release(battery);
-    t3_geometry *motor=t3_cylinder_geometry_new(.062f,.062f,.065f,20,1,false);
-    t3_mesh *mm=mesh(f,motor,m->black);mm->base.position=(t3_vec3){ra.x,ra.y,-.01f};
+    tube(f,cyl,m->black,(t3_vec2){-.036f,.05f},(t3_vec2){-.094f,.24f},.033f,0);
+    t3_geometry *motor=t3_cylinder_geometry_new(.066f,.066f,.094f,20,1,false);
+    t3_mesh *mm=mesh(f,motor,m->black);mm->base.position=(t3_vec3){ra.x,ra.y,0};
     t3_object_set_rotation(&mm->base,1.5707963f,0,0);t3_release(motor);
-    t3_geometry *brand=t3_box_geometry_new(.17f,.025f,.025f,1,1,1);
-    t3_mesh *badge=mesh(f,brand,m->black);badge->base.position=(t3_vec3){.27f,.50f,.027f};
-    t3_object_set_rotation(&badge->base,0,0,.44f);t3_release(brand);
-    /* Brake and control cables descend from the flat bar to the fork. */
-    bent_tube(f,cyl,m->black,(t3_vec2){fit.bars.x+.03f,fit.bars.y},
-              (t3_vec2){.74f,.93f},(t3_vec2){.64f,.51f},.003f,.035f,7);
-    bent_tube(f,cyl,m->black,(t3_vec2){fit.bars.x-.06f,fit.bars.y},
-              (t3_vec2){.30f,.86f},seat,.0026f,.038f,7);
+    /* Short reach stem, headlight bracket and control cables. */
+    t3_vec2 stem = { .45f, .89f }, bars = { fit.bars.x, fit.bars.y };
+    tube(f,cyl,m->black,head_hi,stem,.020f,0);
+    tube(f,cyl,m->black,stem,bars,.019f,0);
+    tube(f,cyl,m->black,head_lo,(t3_vec2){.62f,.46f},.008f,0);
+    bent_tube(f,cyl,m->black,bars,(t3_vec2){.73f,.89f},head_lo,.003f,.015f,8);
+    bent_tube(f,cyl,m->black,bars,(t3_vec2){.76f,.72f},head_hi,.003f,.018f,8);
     t3_geometry *light=t3_box_geometry_new(.048f,.036f,.055f,1,1,1);
-    t3_mesh *front_light=mesh(f,light,m->black);front_light->base.position=(t3_vec3){.63f,.70f,.01f};
-    t3_mesh *rear_light=mesh(f,light,m->guard);rear_light->base.position=(t3_vec3){-.22f,.77f,0};
+    t3_mesh *front_light=mesh(f,light,m->black);
+    front_light->base.position=(t3_vec3){.62f,.46f,0};
+    t3_mesh *rear_light=mesh(f,light,m->guard);
+    rear_light->base.position=(t3_vec3){-.245f,.69f,0};
+    tube3(f,cyl,m->paint,(t3_vec3){seat.x,seat.y,-.048f},(t3_vec3){seat.x,seat.y,.048f},.016f);
+    tube3(f,cyl,m->paint,(t3_vec3){head_lo.x,head_lo.y,-.05f},(t3_vec3){head_lo.x,head_lo.y,.05f},.024f);
+    tube3(f,cyl,m->paint,(t3_vec3){0,0,-.05f},(t3_vec3){0,0,.05f},.033f);
     t3_release(light);
   }
   for (int side=-1;side<=1;side+=2) {
@@ -516,7 +530,6 @@ static t3_object *build_full_frame(const mats *m, t3_geometry *cyl, int model, b
   }
   tube(f,cyl,cruiser?m->alloy:m->black,seat,(t3_vec2){fit.saddle.x,fit.saddle.y-.025f},.015f,0);
   tube(f,cyl,m->paint,head_lo,head_hi,.031f,0);
-  if (!cruiser) tube(f,cyl,m->black,head_hi,(t3_vec2){fit.bars.x,fit.bars.y},.016f,0);
   if (!cruiser) {
     t3_geometry *bar=t3_cylinder_geometry_new(.013f,.013f,.54f,12,1,false);
     t3_mesh *bb=mesh(f,bar,m->black);
@@ -639,16 +652,19 @@ t3_geometry *geo_merge(const t3_geometry *const *gs, const t3_mat4 *const *mats,
   return g;
 }
 
+typedef struct { int frame, rear, front; } axle_bones;
+
 /* the parts' meshes as one skinned geometry (world space at the bind pose,
  * each vertex on its part's bone); far: position and normal, and each
  * part's material colour */
-static t3_geometry *skin_geometry(const part *ps, int n, bool far) {
+static t3_geometry *skin_geometry(const part *ps, int n, bool far, axle_bones ax) {
   const t3_geometry *gs[MAX_PARTS];
   const t3_mat4 *ms[MAX_PARTS];
   n = CW_MIN(n, MAX_PARTS);
   for (int i = 0; i < n; i++) gs[i] = ps[i].m->geometry, ms[i] = &ps[i].m->base.matrix_world;
   t3_geometry *g = geo_merge(gs, ms, n, far ? 3u : geo_merge_mask(gs[0]));
   int nv = g->attributes[T3_ATTR_POSITION]->count, v0 = 0;
+  const float *pos = g->attributes[T3_ATTR_POSITION]->array;
   float *col = far ? malloc(sizeof(float) * (size_t)nv * 3) : NULL;
   float *si = calloc((size_t)nv * 4, sizeof(float)), *sw = calloc((size_t)nv * 4, sizeof(float));
   for (int i = 0; i < n; i++) {
@@ -657,6 +673,17 @@ static t3_geometry *skin_geometry(const part *ps, int n, bool far) {
     for (int v = v0; v < v0 + c; v++) {
       si[v * 4] = (float)ps[i].bone;
       sw[v * 4] = 1;
+      /* Move the entire dropout, sprocket and motor with the hub. The
+       * other ends of the stays, fork and chain stay on the frame. */
+      if (ps[i].bone == ax.frame) {
+        for (int end = 0; end < 2; end++) {
+          int bone = end ? ax.front : ax.rear;
+          if (!bone) continue;
+          t3_vec3 hub = (end ? M.front_guard : M.rear_guard)->position;
+          float dx = pos[3*v] - hub.x, dy = pos[3*v+1] - hub.y;
+          if (dx*dx + dy*dy < .09f*.09f) si[v * 4] = (float)bone;
+        }
+      }
       if (col) col[v * 3] = mc.r, col[v * 3 + 1] = mc.g, col[v * 3 + 2] = mc.b;
     }
     v0 += c;
@@ -802,8 +829,14 @@ static void skin_build(void) {
   int nb = 0;
   bones[nb++] = M.root; /* for the pieces no part moves */
   t3_object *moving[] = { M.frame, M.rear, M.front, M.rear_guard, M.front_guard, M.crank, M.pedal[0], M.pedal[1], M.cap, M.foot[0], M.foot[1], M.cargo, M.fork };
-  for (int i = 0; i < (int)CW_ARRAY_LEN(moving); i++)
-    if (moving[i]) bones[nb++] = moving[i];
+  axle_bones ax = {0};
+  for (int i = 0; i < (int)CW_ARRAY_LEN(moving); i++) {
+    if (!moving[i]) continue;
+    if (moving[i] == M.frame) ax.frame = nb;
+    if (moving[i] == M.rear_guard && !M.fork) ax.rear = nb;
+    if (moving[i] == M.front_guard && !M.fork && !M.cargo) ax.front = nb;
+    bones[nb++] = moving[i];
+  }
   for (int i = 0; i < RAG_COUNT; i++) {
     if (M.limb[i]) bones[nb++] = M.limb[i];
     if (M.limb_r[i]) bones[nb++] = M.limb_r[i];
@@ -864,7 +897,7 @@ static void skin_build(void) {
         run[nr++] = ps[j], done[j] = true;
     }
     if (M.near_n < (int)CW_ARRAY_LEN(M.near_mesh))
-      M.near_mesh[M.near_n++] = skin_mesh(skin_geometry(run, nr, false), ps[i].m->materials[0], sk, &ps[i].m->base);
+      M.near_mesh[M.near_n++] = skin_mesh(skin_geometry(run, nr, false, ax), ps[i].m->materials[0], sk, &ps[i].m->base);
   }
   /* the rider: a mesh a material, and its far mesh */
   t3_geometry *far_rider = NULL;
@@ -914,7 +947,7 @@ static void skin_build(void) {
   t3_material *mat = t3_mesh_standard_material_new(0xffffff);
   mat->vertex_colors = true;
   mat->roughness = 0.7f;
-  t3_geometry *far_g = skin_join(np ? skin_geometry(ps, np, true) : NULL, far_rider);
+  t3_geometry *far_g = skin_join(np ? skin_geometry(ps, np, true, ax) : NULL, far_rider);
   M.far_mesh = far_g ? skin_mesh(far_g, mat, sk, np ? &ps[0].m->base : NULL) : NULL;
   if (M.far_mesh) M.far_mesh->visible = false;
   t3_release(mat);
@@ -970,6 +1003,13 @@ void models_build_rider(cw_node parent, int idx) {
   t3_geometry *spokes = geo_spokes(0.024f, model == BIKE_FOLDING ? .152f : fit.wheel_r - .045f,
                                     model == BIKE_FOLDING ? 16 : 32);
   M.frame = model == BIKE_BIGWHEEL ? build_bigwheel_frame(&m,cyl,fit) : model == BIKE_BMX ? build_bmx_frame(&m,cyl,fit) : model == BIKE_PENNY ? build_penny_frame(&m,cyl,fit) : model == BIKE_DJ ? build_dj_frame(&m,cyl,fit) : model == BIKE_FOLDING ? build_frame(&m, cyl) : build_full_frame(&m, cyl, model, fit);
+  if (model == BIKE_FOLDING || model == BIKE_EBIKE) {
+    /* Through axles span both dropouts. */
+    for (int i = 0; i < 2; i++) {
+      cw_vec2 a = i ? fit.front_axle : fit.rear_axle;
+      tube3(M.frame,cyl,m.alloy,(t3_vec3){a.x,a.y,-.065f},(t3_vec3){a.x,a.y,.065f},.012f);
+    }
+  }
   t3_object_add(M.root, M.frame);
   t3_release(M.frame);
   if(model==BIKE_PENNY||model==BIKE_BIGWHEEL) {
@@ -1023,6 +1063,10 @@ void models_build_rider(cw_node parent, int idx) {
   t3_release(M.front);
   M.rear_guard = t3_group_new();
   M.front_guard = t3_group_new();
+  /* Guards follow the hubs without spinning. Bind at the rest axles so
+   * their skin matrices also carry the frame ends through wheel travel. */
+  M.rear_guard->position = (t3_vec3){ fit.rear_axle.x, fit.rear_axle.y, 0 };
+  M.front_guard->position = (t3_vec3){ fit.front_axle.x, fit.front_axle.y, 0 };
   if (model != BIKE_EBIKE && model != BIKE_PENNY && model != BIKE_BMX && model != BIKE_BIGWHEEL) {
     mudguard(M.rear_guard, &m, (t3_vec2){ 0, 0 }, 0.35f, 2.3f);
     if(model != BIKE_DJ) mudguard(M.front_guard, &m, (t3_vec2){ 0, 0 }, 0.5f, 2.0f);
