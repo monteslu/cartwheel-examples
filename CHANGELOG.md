@@ -3,6 +3,10 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## 0.42.0
+
+- **Bike Mesa**: the roadside below the riding line breaks into stone shelves on natural courses and recessed joints on built ones. Packed sand is softer, folded cloth chevrons replace the flat checkpoint cones, and the masts have reflective collars.
+
 ## 0.41.0
 
 - **Bike Mesa** relights all 19 courses and opens up the riding view.
