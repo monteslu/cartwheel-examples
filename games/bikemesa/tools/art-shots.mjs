@@ -8,7 +8,8 @@
 // readme      the loop on Red Rock Run with the normal gameplay camera; --art writes docs/screenshots/bikemesa.jpg
 // title       1920x1080, the title screen as the game draws it; --art writes art/title.jpg
 // background  3840x2160, the canyon from far back with no HUD (BIKEMESA_CAM_WIDE); --art writes art/background.jpg
-// cover       1200x1800 key art cut from a 4K frame of the rider in the canyon (BIKEMESA_ART_CAM), the logo
+// cover       1200x1800 key art cut from a 4K frame of the rider upside down at the top of Red Rock Run's loop, the whole
+//             loop, the track and the canyon in view (BIKEMESA_ART_CAM), the logo
 //             laid over its top (ImageMagick); --art writes art/cover.jpg
 // icon        512x512: the rider and the bike on Leaf Fall, cut from a 1080p frame; --art writes art/icon.png
 //
@@ -85,11 +86,12 @@ async function run() {
     if (WRITE_ART) jpg(join(OUT, 'background.png'), join(ART, 'background.jpg'), 88);
   }
   if (ONLY.includes('cover')) {
-    // from above and ahead of the rider after the loop, leaving room for both wheels and the track
-    await load('bikemesa_auto.wasc', { ...RIDE(1), BIKEMESA_NO_HUD: 1, BIKEMESA_ART_CAM: `"${arg('--cover-cam', '2.6 2.4 6.2 0.85')}"` }, [3840, 2160]);
-    await shot(+arg('--fc', 1010), join(OUT, 'cover-4k.png'));
-    magick(join(OUT, 'cover-4k.png'), '-crop', `1440x2160+${arg('--cover-x', 1100)}+0`, '+repage', '-resize', '1200x1800', join(OUT, 'cover-plain.png')); // two thirds as wide as it is tall, round the rider (--cover-x: its left edge in the 4K frame)
-    magick(join(OUT, 'cover-plain.png'), '(', join(ART, 'logo.png'), '-trim', '+repage', '-resize', '1040x', ')', '-gravity', 'north', '-geometry', '+0+70', '-composite', join(OUT, 'cover.png'));
+    // the rider upside down at the top of the loop: level with the course and a little below it, so the whole loop,
+    // the track under it and the canyon and sky above it are in the frame
+    await load('bikemesa_auto.wasc', { ...RIDE(1), BIKEMESA_NO_HUD: 1, BIKEMESA_ART_CAM: `"${arg('--cover-cam', '-2 -1 15 -0.5')}"` }, [3840, 2160]);
+    await shot(+arg('--fc', 860), join(OUT, 'cover-4k.png'));
+    magick(join(OUT, 'cover-4k.png'), '-crop', `1440x2160+${arg('--cover-x', 860)}+0`, '+repage', '-resize', '1200x1800', join(OUT, 'cover-plain.png')); // two thirds as wide as it is tall, round the loop (--cover-x: its left edge in the 4K frame)
+    magick(join(OUT, 'cover-plain.png'), '(', join(ART, 'logo.png'), '-trim', '+repage', '-resize', '1040x', ')', '-gravity', 'north', '-geometry', '+0+90', '-composite', join(OUT, 'cover.png'));
     if (WRITE_ART) jpg(join(OUT, 'cover.png'), join(ART, 'cover.jpg'));
   }
   if (ONLY.includes('icon')) {

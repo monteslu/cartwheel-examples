@@ -3,6 +3,10 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## 0.43.1
+
+- **Bike Mesa**: the cover shows the game again: a rider upside down at the top of Red Rock Run's loop, with the track and the canyon around them, instead of a close-up of the rider.
+
 ## 0.43.0
 
 - **Bike Mesa**: the first rider has a slimmer profile at the waistband and a trimmed chin beard, and the cover, icon and screenshots show more of the course.
