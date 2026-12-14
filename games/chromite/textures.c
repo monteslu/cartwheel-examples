@@ -132,7 +132,9 @@ static void gen(int kind, float u, float v, int size, texel *t) {
     float soot = sstep(0.72f, 0.85f, fbm(u, v, 3, 3, 3, 113));
     float grime = fbm(u, v, 6, 6, 4, 31);
     float g = clamp01(sstep(0.4f, 0.75f, grime) * (0.3f + 0.7f * sstep(0.05f, 0.0f, edge)) + (1 - bevel) * 0.5f);
-    float base = 0.26f * tone * (0.95f + 0.1f * brush) * (1 - 0.55f * g) + 0.1f * scratch + 0.04f * tread;
+    /* The broad face is satin. Only the polished lip catches a sharp highlight. */
+    float recess = sstep(0.033f, 0.018f, edge) * sstep(0.008f, 0.016f, edge);
+    float base = 0.27f * tone * (0.95f + 0.1f * brush) * (1 - 0.55f * g - 0.21f * recess) + 0.07f * scratch + 0.023f * tread;
     float r = base * 0.96f, gg = base, b = base * 1.04f;
     /* worn edges: bare bright steel */
     r += wear * 0.35f, gg += wear * 0.35f, b += wear * 0.36f;
@@ -145,8 +147,8 @@ static void gen(int kind, float u, float v, int size, texel *t) {
     r *= 1 - 0.6f * soot, gg *= 1 - 0.6f * soot, b *= 1 - 0.6f * soot;
     if (seam > 0) r *= 1 - 0.9f * seam, gg *= 1 - 0.9f * seam, b *= 1 - 0.9f * seam;
     t->r = r, t->g = gg, t->b = b;
-    t->h = 0.5f * bevel - 0.5f * seam + 0.4f * rv + 0.3f * tread + 0.008f * brush - 0.08f * rust * rf + 0.03f * scratch;
-    t->rough = clamp01(0.4f + 0.3f * g - 0.15f * scratch - 0.1f * brush + 0.4f * rust - 0.3f * oil + 0.25f * soot - 0.2f * wear);
+    t->h = 0.44f * bevel - 0.5f * seam + 0.29f * rv + 0.13f * tread - 0.072f * recess + 0.008f * brush - 0.08f * rust * rf + 0.03f * scratch;
+    t->rough = clamp01(0.56f + 0.2f * g - 0.1f * scratch - 0.085f * brush + 0.26f * rust - 0.24f * oil + 0.25f * soot - 0.2f * wear);
     t->metal = clamp01(1 - 0.6f * g - 0.9f * rust - 0.5f * soot + wear);
     t->ao = 1 - 0.7f * seam - 0.2f * (1 - bevel) - 0.2f * g;
     break;
@@ -157,13 +159,15 @@ static void gen(int kind, float u, float v, int size, texel *t) {
     float bar = sstep(0.18f, 0.24f, fabsf(fy - 0.5f) * 2 - 0.55f) ;
     float cav = 1 - bar;
     float frame = 1 - sstep(0.02f, 0.05f, fminf(fminf(u, 1 - u), fminf(v, 1 - v)));
-    float solid = fmaxf(bar, frame);
+    /* A rolled louver catches the sun on one edge. A spine supports the span. */
+    float rib = 1 - sstep(0.008f,0.022f,fabsf(u - 0.5f));
+    float solid = fmaxf(fmaxf(bar, frame),rib);
     float grime = fbm(u, v, 8, 8, 3, 41);
-    float base = 0.3f * solid + 0.03f * cav;
+    float base = 0.24f * solid + 0.055f * cav * (1 - fy) + 0.09f * rib;
     t->r = base * (1 - 0.3f * grime);
     t->g = base * (1 - 0.3f * grime);
     t->b = base * (1 - 0.25f * grime) * 1.05f;
-    t->h = solid * (0.5f + 0.5f * smooth(clamp01(1 - fabsf(fy - 0.5f) * 2))) ;
+    t->h = fmaxf(0.74f * fmaxf(frame,rib),0.62f * smooth(fy) + 0.19f * bar);
     t->rough = 0.4f + 0.3f * grime;
     t->metal = solid;
     t->ao = 0.25f + 0.75f * solid;
@@ -453,18 +457,25 @@ static void planet_rows(int begin, int end, int worker, void *ctx) {
   for (int y = begin; y < end; y++)
     for (int x = 0; x < PW; x++) {
       float u = (x + 0.5f) / PW, v = (y + 0.5f) / PH;
-      float land = fbm(u, v, 6, 3, 5, 201), dry = fbm(u, v, 12, 6, 3, 203);
-      float cloud = fbm(u, v, 8, 16, 4, 205) * 0.7f + fbm(u, v, 24, 12, 2, 207) * 0.3f;
-      float lat = fabsf(v - 0.5f) * 2;
+      /* Bend the cloud field around moist air masses. A finer octave cuts
+       * thin filaments into the cloud edges, above the shallower coastal shelf. */
+      float dry = fbm(u, v, 12, 6, 3, 203);
+      float warp = fbm(u, v, 16, 9, 4, 212) - 0.5f;
+      float land = fbm(u + 0.04f*warp, v + 0.048f*dry, 6, 3, 6, 201);
+      float xw = u + 0.052f * warp, yw = v + 0.071f * dry + 0.012f * cw_sin(u * 37.699112f);
+      float strand = fbm(xw, yw, 51, 96, 3, 203);
+      float cloud = fbm(xw, yw, 12, 24, 5, 205) * 0.74f + strand * 0.26f;
       float c[3];
-      float is_land = sstep(0.47f, 0.51f, land);
-      float sea = 0.6f + 0.4f * sstep(0.3f, 0.52f, land); /* shallows lighter */
-      c[0] = 0.01f * sea, c[1] = 0.03f * sea, c[2] = 0.08f * sea;
-      float lr = 0.28f + 0.2f * dry, lg = 0.14f + 0.1f * dry, lb = 0.07f + 0.04f * dry;
+      float is_land = sstep(0.493f, 0.505f, land);
+      float sea = sstep(0.36f, 0.51f, land); /* shallows lighter */
+      c[0] = 0.006f + 0.014f * sea, c[1] = 0.035f + 0.198f * sea * sea, c[2] = 0.118f + 0.194f * sea;
+      float lr = 0.11f + 0.25f * dry, lg = 0.093f + 0.147f * dry, lb = 0.066f + 0.044f * dry;
       c[0] += (lr - c[0]) * is_land, c[1] += (lg - c[1]) * is_land, c[2] += (lb - c[2]) * is_land;
-      float ice = sstep(0.82f, 0.9f, lat + 0.05f * dry);
-      float cl = sstep(0.48f, 0.66f, cloud) * (0.6f + 0.4f * sstep(0.2f, 0.5f, cw_sin(v * 30 + 2 * cloud)));
-      float wht = fmaxf(ice, cl * 0.85f);
+      /* A tiled equatorial map has no poles. Use cloud wisps in place
+       * of the bright polar stripe that used to repeat across the sea. */
+      float wisps = sstep(0.61f,0.83f,strand) * sstep(0.36f,0.55f,cloud);
+      float cl = sstep(0.502f, 0.665f, cloud) * (0.46f + 0.54f * strand);
+      float wht = fmaxf(wisps * 0.35f, cl * 0.85f);
       c[0] += (0.75f - c[0]) * wht, c[1] += (0.77f - c[1]) * wht, c[2] += (0.8f - c[2]) * wht;
       uint8_t *p = px + ((size_t)y * PW + x) * 4;
       for (int k = 0; k < 3; k++) p[k] = b8(c[k] <= 0.0031308f ? c[k] * 12.92f : 1.055f * cw_pow(clamp01(c[k]), 1 / 2.4f) - 0.055f);
@@ -494,9 +505,15 @@ static void lava_rows(int begin, int end, int worker, void *ctx) {
   for (int y = begin; y < end; y++)
     for (int x = 0; x < LN; x++) {
       float u = (x + 0.5f) / LN, v = (y + 0.5f) / LN;
-      float n = fbm(u, v, 4, 8, 5, 301), crack = fabsf(fbm(u, v, 8, 8, 4, 303) - 0.5f) * 2;
-      float hot = clamp01(sstep(0.35f, 0.0f, crack) * 0.9f + sstep(0.55f, 0.75f, n) * 0.6f);
-      float c[3] = { 0.04f + 1.0f * hot, 0.01f + 0.35f * hot * hot, 0.002f + 0.05f * hot * hot * hot };
+      /* Stretched eddies ride the current. Cooler slag hugs the walls. */
+      float n = fbm(u, v, 6, 4, 5, 301);
+      float current = u + 0.14f * (n - 0.5f);
+      float crack = fabsf(fbm(current, v, 5, 2, 5, 303) - 0.5f);
+      float core = sstep(0, 0.32f, fminf(u, 1 - u));
+      float hot = clamp01(sstep(0.086f,0.011f,crack) * 0.85f + 0.41f * n + 0.21f * core);
+      hot *= 0.14f + 0.86f * sstep(0,0.19f, fminf(u,1-u) + (n - 0.5f) * 0.15f);
+      float h2 = hot * hot;
+      float c[3] = { 0.037f + 1.41f * h2, 0.008f + 0.4f * h2 * h2, 0.003f + 0.054f * h2 * h2 * hot };
       uint8_t *p = px + ((size_t)y * LN + x) * 4;
       for (int k = 0; k < 3; k++) p[k] = b8(c[k] <= 0.0031308f ? c[k] * 12.92f : 1.055f * cw_pow(clamp01(c[k]), 1 / 2.4f) - 0.055f);
       p[3] = 255;

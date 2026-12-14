@@ -11,5 +11,5 @@ sweep({
   scenes: [gateScene('chromite-fight'), gateScene('chromite-title'), gateScene('chromite-menu'), gateScene('chromite-destruct'), gateScene('chromite-auto'),
     { name: 'boss', app: 'chromite_auto', frames: 900, env: { CHROMITE_BOSS: '1' }, presets: ['verylow', 'low', 'medium', 'high', 'ultra'], reach: { level: 1, 'game.state': 1 }, show: ['level', 'ticks', 'enemies'] },
     ...[2, 3, 4, 5, 6, 7, 8, 9, 10].map(level)],
-  control: { state: 'physical+map+rep+nmap+ao+rmap+mmap+shadow+env+l1001+xcluster_plain_gi', scene: 'chromite-fight', quality: 'verylow' },
+  control: { state: 'physical+map+rep+nmap+ao+rmap+mmap+shadow+env+l1001+xclusterns_plain_gi', scene: 'chromite-fight', quality: 'verylow' },
 });
