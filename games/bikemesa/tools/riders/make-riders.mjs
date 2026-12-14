@@ -41,6 +41,7 @@ const SKIN = [0.62, 0.416, 0.27]; // models.c's skin (sRGB), the same for all th
 const HAIR = [0.072, 0.072, 0.082];
 
 // ── the riders: what tells them apart is models.c's old header, kept item by item ──
+const LIP_Y = HEAD_Y - 0.0815;
 export const RIDERS = [
   { // a grown man: black T-shirt, khaki cargo shorts, white crew socks, black canvas shoes, a black cap worn backwards over
     // short black hair, a short dark-brown chin beard
@@ -367,7 +368,7 @@ async function build(ri, sheetDir) {
   const skinCov = [], skinM = { pos: [], nrm: [], col: [], w: [], idx: [] }, hairM = { pos: [], nrm: [], col: [], w: [], idx: [] };
   const remap = new Int32Array(body.w.length).fill(-1);
   const line = hairline(K, S), base = lin(SKIN);
-  const lip = [0.106, HEAD_Y - 0.0815, 0];
+  const lip = [0.106, LIP_Y, 0];
   const skinCol = (p, n, wh) => {
     let c = [1, 1, 1];
     if (wh > 0.5) {
@@ -502,6 +503,12 @@ function check(R) {
   for (const nm of ['hair', 'beard']) {
     const cards = R.made.find((m) => m.name === nm + 'cards'), shell = R.made.find((m) => m.name === nm);
     if (!cards) continue;
+    if (nm === 'beard') {
+      let top = -Infinity;
+      for (const mesh of [shell, cards]) for (const v of mesh.idx) top = Math.max(top, mesh.pos[3 * v + 1]);
+      const gap = LIP_Y - top;
+      say(gap > 0.017, `beard starts ${(gap * 1000).toFixed(1)} mm below the mouth`);
+    }
     let far = 0;
     for (const r of cards.roots) far = Math.max(far, Math.abs(shell.f(C === 'hair' && nm === 'hair' && r === cards.roots[0] ? [r[0], r[1] + 0.03, r[2]] : r)));
     say(far < 0.005, `${nm} cards: ${cards.roots.length}, the furthest root ${(far * 1000).toFixed(1)} mm from the ${nm}`);

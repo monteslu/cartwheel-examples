@@ -175,7 +175,8 @@ export function hairOf(S, F, K) {
 
 // ── the chin beard: a close layer of hair on the chin, and short cards of strands over it and off its edge ──
 export function beardOf(S, F, marks) {
-  const base = lin(S.beardCol), chin = marks.chin; // the chin's front point
+  // Centre both the shell and strand roots below the chin's front point, clear of the lower lip.
+  const base = lin(S.beardCol), chin = add(marks.chin, [-0.003, -0.010, 0]);
   const mass = (p) => { const q = sub(p, chin); return Math.exp(-(((q[0] + 0.012) / 0.03) ** 2) - ((q[1] + 0.002) / 0.024) ** 2 - (q[2] / 0.031) ** 2); };
   const vol = (p) => F.head(p) - 0.0026 * smooth(0.2, 0.6, mass(p));
   const f = (p) => smax(vol(p), (0.3 - mass(p)) * 0.03, 0.004);

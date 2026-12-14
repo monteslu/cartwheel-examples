@@ -42,11 +42,13 @@ static struct {
   t3_light *lamp_light[LAMPS_MAX]; /* the deck lamps' own light (clustered: cartwheel/lighting.h) */
   float lamp_light_k[LAMPS_MAX];
   int lamp_light_kind[LAMPS_MAX], lamps;
-  t3_material *steel_mat;
+  t3_material *steel_mat, *enamel_mat;
+  t3_instanced_mesh *enamel; /* current segment's painted fittings, owned by its group */
+  int fittings;
   /* the stage worlds: level 1, 4, 7.. the fortress deck; 2, 5, 8.. an orbital ring over a planet; 3, 6, 9.. a
    * foundry with rivers of melt */
   t3_mesh *planet;
-  t3_material *planet_mat, *lava_mat;
+  t3_material *planet_mat, *solar_mat, *lava_mat;
   t3_light *lava_light[SEGS * 6];
   float lava_light_k[SEGS * 6];
   int lava_lights;
@@ -144,8 +146,43 @@ static t3_material *phys(t3_color c, float rough, float metal) {
   return m;
 }
 
+/* Violet photovoltaic cells, silver bus bars, and a weathered aluminium
+ * perimeter. The blade arrays share one map and use the existing metal shader. */
+static t3_material *solar_panel(void) {
+  enum { N = 192 };
+  uint8_t *px = malloc(N * N * 4);
+  for (int y = 0; y < N; y++) {
+    for (int x = 0; x < N; x++) {
+      int i = (y * N + x) * 4;
+      float noise = hf((uint32_t)(x/24), (uint32_t)(y/24));
+      int edge = x < 4 || x >= N-4 || y < 4 || y >= N-4;
+      int seam = (x % 24 < 2 || y % 24 < 2);
+      int wire = x % 12 == 1;
+      px[i] = edge ? 174 : wire ? 118 : seam ? 18 : (uint8_t)(36 + noise * 24);
+      px[i+1] = edge ? 168 : wire ? 140 : seam ? 24 : (uint8_t)(69 + noise * 35);
+      px[i+2] = edge ? 159 : wire ? 176 : seam ? 38 : (uint8_t)(118 + noise * 58);
+      px[i+3] = 255;
+    }
+  }
+  t3_texture *map = t3_texture_new(N,N,px);
+  free(px);
+  map->color_space = T3_SRGB_COLOR_SPACE;
+  map->wrap_s = map->wrap_t = T3_REPEAT;
+  t3_material *m = t3_mesh_physical_material_new(0xffffff);
+  tex_apply(m,MT_DECK,1,1);
+  t3_material_set_map(m,map);
+  t3_release(map);
+  m->metalness = 0.47f;
+  m->roughness = 0.7f;
+  m->normal_scale = (t3_vec2){0.11f,0.11f};
+  m->ao_map_intensity = 0.22f;
+  t3_material_set_texture(m,T3_ENV_MAP,env_texture());
+  m->env_map_intensity = 0.09f;
+  return m;
+}
+
 static void deck_materials(int variation) {
-  static const float TINT[3][3] = { { 0.86f, 0.86f, 0.9f }, { 0.8f, 0.84f, 0.92f }, { 0.9f, 0.74f, 0.62f } };
+  static const float TINT[3][3] = { { 0.54f, 0.78f, 0.96f }, { 0.47f, 0.72f, 0.98f }, { 0.64f, 0.60f, 0.6f } };
   /* the deck's lamps keep to hues no round uses (enemy fire is magenta and cyan, the ship's pale blue): warm
    * white, amber and a sodium yellow-green, and they are bars, not dots, so nothing on the deck reads as a bullet */
   static const float LAMP[3][3][3] = {
@@ -159,17 +196,28 @@ static void deck_materials(int variation) {
   W.deck_mat->color = (t3_color){ t[0] * 0.28f, t[1] * 0.28f, t[2] * 0.28f }; /* a step under the action layer */
   t3_material_set_texture(W.deck_mat, T3_ENV_MAP, env_texture());
   W.deck_mat->env_map_intensity = 0.1f;
-  W.deck_mat->metalness = 0.45f;
+  W.deck_mat->metalness = 0.46f;
+  W.deck_mat->normal_scale = (t3_vec2){0.82f,0.82f};
   W.trim_mat = t3_mesh_physical_material_new(0xffffff);
   tex_apply(W.trim_mat, MT_DECK, 1, 1);
   W.trim_mat->color = (t3_color){ t[0] * 0.5f, t[1] * 0.5f, t[2] * 0.5f };
   t3_material_set_texture(W.trim_mat, T3_ENV_MAP, env_texture());
   W.trim_mat->env_map_intensity = 0.12f;
-  W.trim_mat->metalness = 0.55f;
+  W.trim_mat->metalness = 0.49f;
+  W.trim_mat->normal_scale = (t3_vec2){0.63f,0.63f};
+  /* Chipped ochre enamel, sharing the trim's five PBR maps. */
+  W.enamel_mat = t3_mesh_physical_material_new(0xffffff);
+  tex_apply(W.enamel_mat, MT_DECK, 1, 1);
+  W.enamel_mat->color = variation == 1 ? (t3_color){1.12f, 0.48f, 0.14f} : (t3_color){1.28f, 0.64f, 0.13f};
+  W.enamel_mat->metalness = 0.16f;
+  W.enamel_mat->roughness = 0.92f;
+  W.enamel_mat->normal_scale = (t3_vec2){0.4f,0.4f};
+  t3_material_set_texture(W.enamel_mat,T3_ENV_MAP,env_texture());
+  W.enamel_mat->env_map_intensity = 0.08f;
   W.dark_mat = phys(lin(0.06f, 0.065f, 0.075f), 0.55f, 0.8f);
   W.steel_mat = phys(lin(0.42f, 0.42f, 0.44f), 0.32f, 1);
   W.steel_mat->env_map_intensity = 0.35f;
-  W.pipe_mat = phys(lin(0.45f * t[0], 0.45f * t[1], 0.47f * t[2]), 0.3f, 1);
+  W.pipe_mat = phys(lin(0.58f, 0.38f, 0.25f), 0.39f, 0.84f);
   W.grate_mat = t3_mesh_physical_material_new(0xffffff);
   tex_apply(W.grate_mat, MT_GRATE, 1, 1);
   t3_material_set_texture(W.grate_mat, T3_ENV_MAP, env_texture());
@@ -190,11 +238,12 @@ static void deck_materials(int variation) {
     W.lamp_halo[i] = h;
   }
   if (variation == 1) {
+    W.solar_mat = solar_panel();
     W.planet_mat = t3_mesh_standard_material_new(0xffffff);
     t3_texture *pt = planet_texture();
     /* the view takes in a few degrees of the globe: the map repeats so its continents and cloud bands are
      * the size of the screen, not of a hemisphere (its noise is periodic, so the repeat has no seam) */
-    pt->repeat = (t3_vec2){ 10, 5 };
+    pt->repeat = (t3_vec2){ 15, 9 };
     pt->wrap_t = T3_REPEAT;
     t3_material_set_map(W.planet_mat, pt);
     W.planet_mat->roughness = 0.85f;
@@ -205,10 +254,10 @@ static void deck_materials(int variation) {
     W.lava_mat = t3_mesh_standard_material_new(0x000000);
     W.lava_mat->color = (t3_color){ 0.03f, 0.02f, 0.015f };
     t3_texture *lt = lava_texture(); /* only the foundry uses it: its repeat and offset (the melt flows) are ours */
-    lt->repeat = (t3_vec2){ 1, SEG_L / 3.2f };
+    lt->repeat = (t3_vec2){ 1, SEG_L / 6.0f };
     t3_material_set_texture(W.lava_mat, T3_EMISSIVE_MAP, lt);
     W.lava_mat->emissive = (t3_color){ 1, 1, 1 };
-    W.lava_mat->emissive_intensity = 1.1f; /* a glow under the action, never brighter than the fire over it */
+    W.lava_mat->emissive_intensity = 0.9f; /* a glow under the action, never brighter than the fire over it */
     W.lava_mat->roughness = 0.9f;
     W.lava_mat->metalness = 0;
   }
@@ -216,8 +265,8 @@ static void deck_materials(int variation) {
 
 static t3_geometry *box(float w, float h, float d) { return t3_box_geometry_new(w, h, d, 1, 1, 1); }
 static t3_geometry *cyl(float r0, float r1, float h, int seg) { return t3_cylinder_geometry_new(r0, r1, h, seg, 1, false); }
-static t3_geometry *torus(float r, float tube, int rs, int ts) {
-  t3_geometry *g = t3_torus_geometry_new(r, tube, rs, ts, 6.2831853f);
+static t3_geometry *torus(float r, float tube, int around, int cross_section) {
+  t3_geometry *g = t3_torus_geometry_new(r, tube, cross_section, around, 6.2831853f);
   t3_geometry_rotate_x(g, 1.5707963f);
   return g;
 }
@@ -242,6 +291,14 @@ static void lamp_light(t3_object *s, float x, float y, float z, int which, float
   W.lamp_light_kind[W.lamps++] = which;
 }
 
+/* One instanced mesh per segment for safety bands, frames and brackets.
+ * Sample only part of a panel on a fitting to avoid miniature panel grids. */
+static void fitting(float x, float y, float z, float width, float height, float depth, float yaw) {
+  t3_mat4 m;
+  t3_mat4_compose(&m, (t3_vec3){x,y,z}, t3_quat_from_axis_angle((t3_vec3){0,1,0},yaw), (t3_vec3){width,height,depth});
+  t3_instanced_mesh_set_matrix_at(W.enamel,W.fittings++,&m);
+}
+
 /* a great round hatch: a raised collar, a chrome rim, a dark well with an
  * iris of plates, a lamp at its heart */
 static void hatch(t3_object *s, float x, float z, float r, int lamp) {
@@ -256,12 +313,19 @@ static void hatch(t3_object *s, float x, float z, float r, int lamp) {
      * one height z-fought where they overlap round the lamp */
     mesh(s, g, W.trim_mat, x, 0.7f + i * 0.012f, z, false, true);
   }
-  mesh(s, torus(r * 0.13f, 0.035f, 24, 6), W.lamp_mat[lamp], x, 0.74f, z, false, false); /* a lit ring at the heart */
-  lamp_light(s, x, 1.2f, z, lamp, 6, r * 1.3f);
-  mesh(s, torus(r * 0.3f, 0.06f, 24, 8), W.steel_mat, x, 0.78f, z, false, true);
+  /* The last iris leaf tops out at 0.82. Seat the spindle and lens above it. */
+  mesh(s, cyl(r * 0.315f, r * 0.36f, 0.17f, 32), W.dark_mat, x, 0.85f, z, false, true);
+  for (int j = 0; j < 12; j++) {
+    float a = (float)j * 0.5235988f + 0.3f;
+    float d = r * (j % 3 == 0 ? 0.824f : 0.885f);
+    fitting(x + d * sinf(a), 0.827f, z + d * cosf(a), r * 0.092f, 0.055f, r * (j % 3 == 0 ? 0.218f : 0.091f), a);
+  }
+  mesh(s, torus(r * 0.205f, 0.052f, 32, 6), W.lamp_mat[lamp], x, 0.945f, z, false, false); /* a lit ring at the heart */
+  lamp_light(s, x, 1.2f, z, lamp, 10, r * 1.3f);
+  mesh(s, torus(r * 0.3f, 0.06f, 24, 8), W.steel_mat, x, 0.94f, z, false, true);
   t3_sprite *h = t3_sprite_new(W.lamp_halo[lamp]);
   t3_object_set_position(h, x, 1.4f, z);
-  t3_object_set_scale(h, r * 0.22f, r * 0.22f, r * 0.22f);
+  t3_object_set_scale(h, r * 0.84f, r * 0.84f, r * 0.84f);
   t3_object_add(s, h);
   t3_release(h);
 }
@@ -269,7 +333,11 @@ static void hatch(t3_object *s, float x, float z, float r, int lamp) {
 /* a raised plate with a bevelled cap and rivet studs at its corners */
 static void plate(t3_object *s, float x, float z, float w, float d, float h) {
   mesh(s, box(w, h, d), W.trim_mat, x, h * 0.5f, z, true, true);
-  mesh(s, box(w - 0.3f, 0.12f, d - 0.3f), W.deck_mat, x, h + 0.06f, z, false, true);
+  mesh(s, box(w - 0.3f, 0.12f, d - 0.3f), W.trim_mat, x, h + 0.06f, z, false, true);
+  for (int k = -1; k <= 1; k += 2) {
+    fitting(x + k * (w * 0.5f - 0.36f), h + 0.137f, z, 0.17f, 0.048f, d * 0.46f, 0);
+    fitting(x + k * (w * 0.5f - 0.64f), h + 0.14f, z + k*d * 0.24f, 0.12f, 0.04f, d * 0.15f, -0.54f);
+  }
   for (int c = 0; c < 4; c++)
     mesh(s, t3_sphere_geometry_new_ex(0.12f, 10, 6, 0, 6.2831853f, 0, 1.5707963f), W.steel_mat, x + (c & 1 ? 1 : -1) * (w * 0.5f - 0.3f),
          h + 0.1f, z + (c & 2 ? 1 : -1) * (d * 0.5f - 0.3f), false, true);
@@ -280,7 +348,7 @@ static void conduit(t3_object *s, float x, float r) {
   mesh(s, box(r * 3.2f, 0.25f, SEG_L), W.dark_mat, x, 0.12f, SEG_L * 0.5f, false, true);
   mesh(s, pipe_z(r, SEG_L, 20), W.pipe_mat, x, r + 0.1f, SEG_L * 0.5f, true, true);
   for (int i = 0; i < 4; i++) {
-    t3_geometry *g = t3_torus_geometry_new(r * 1.15f, r * 0.22f, 20, 8, 6.2831853f);
+    t3_geometry *g = t3_torus_geometry_new(r * 1.15f, r * 0.22f, 8, 20, 6.2831853f);
     mesh(s, g, W.steel_mat, x, r + 0.1f, 3 + i * 6, false, true);
   }
 }
@@ -319,7 +387,7 @@ static void vent(t3_object *s, float x, float z, float w, float d) {
 /* greebles: a scatter of small machinery (housings, junction boxes, valve
  * stubs, tanks) over the plating, in two instanced meshes per segment */
 static void greebles(t3_object *s, uint32_t seed) {
-  enum { NB = 200, NC = 26 };
+  enum { NB = 112, NC = 18 };
   t3_geometry *bg = box(1, 1, 1);
   t3_geometry_translate(bg, 0, 0.5f, 0);
   t3_instanced_mesh *ib = t3_instanced_mesh_new(bg, W.trim_mat, NB);
@@ -330,7 +398,7 @@ static void greebles(t3_object *s, uint32_t seed) {
   t3_release(cg);
   for (int i = 0; i < NB + NC; i++) {
     float side = hf(seed, 200 + i) < 0.5f ? -1 : 1;
-    float x = side * (6.5f + 24 * hf(seed, 300 + i)), z = SEG_L * hf(seed, 400 + i);
+    float x = side * (11.8f + 18 * hf(seed, 300 + i)), z = SEG_L * hf(seed, 400 + i);
     x = floorf(x * 2 + 0.5f) * 0.5f, z = floorf(z * 2 + 0.5f) * 0.5f; /* laid out on the plating's half-unit grid */
     float k = hf(seed, 500 + i);
     t3_mat4 m;
@@ -396,14 +464,45 @@ static void build_orbital(t3_object *s, int layout, uint32_t seed) {
     float x = side * (hf(seed, 82 + b) < 0.5f ? 14.5f : 1.5f + 3 * hf(seed, 84 + b));
     float z = b * SEG_L * 0.5f + 1;
     plate(s, x, z, 7, 4.5f, H + 0.35f);
-    if (hf(seed, 86 + b) > 0.5f) vent(s, x, z, 3.5f, 2.2f);
+    /* The bay top is at H+0.47. The old vents were buried in it. */
+    if (hf(seed, 86 + b) > 0.5f)
+      mesh(s, box(4.7f,0.12f,2.85f), W.grate_mat, x,H+0.53f,z,false,true);
+    else for (int k = -1; k <= 1; k++)
+      fitting(x + k*0.81f,H+0.52f,z,0.28f,0.11f,2.1f,0.5f);
   }
+  /* Staggered power wings sit below the walkways. Offset pairs keep the
+   * centre lane open and reveal the moving sea between the two chords. */
+  t3_geometry *cell = box(5.58f,0.14f,3.56f);
+  t3_instanced_mesh *wing = t3_instanced_mesh_new(cell,W.solar_mat,8);
+  t3_release(cell);
+  int panels = 0;
+  for (int bay = 0; bay < 2; bay++) {
+    int side = (layout + bay) % 2 ? 1 : -1;
+    float z = bay * 12.0f + 7;
+    for (int row = -1; row <= 1; row += 2) {
+      float deck_z = z + row * 1.9f;
+      for (int col = 0; col < 2; col++)
+        truss_member(wing,&panels,side * (11.44f + col * 6.0f),0.64f,deck_z,1,1,1,row*0.095f);
+      fitting(side*14.45f,0.73f,deck_z,0.27f,0.28f,3.8f,0);
+    }
+    fitting(side*14.45f,0.75f,z,12.68f,0.32f,0.25f,0);
+  }
+  wing->count = panels;
+  T3_OBJ(wing)->receive_shadow = true;
+  t3_object_add(s,wing);
+  t3_release(wing);
   /* a dish or a mast on the outer trusses */
   for (int side = -1; side <= 1; side += 2) {
     float z = SEG_L * (0.25f + 0.5f * hf(seed, 90 + side));
     mesh(s, cyl(0.08f, 0.12f, 4, 8), W.steel_mat, side * 21, H + 2, z, true, true);
     mesh(s, box(0.14f, 0.7f, 0.14f), W.lamp_mat[layout % 3], side * 21, H + 4.3f, z, false, false);
     lamp_light(s, side * 21, H + 4, z, layout % 3, 4, 5);
+    for (int b = 0; b < 2; b++) {
+      float along = b * SEG_L * 0.5f + 1;
+      fitting(side * 8, H+0.19f, along, 1.28f,0.18f,1.25f,0);
+      for (int k = 0; k < 4; k++)
+        fitting(side * (10.1f+1.52f*k),H-0.53f,along,0.44f,0.51f,1.16f,0.43f);
+    }
     /* beacon bars along the inner trusses' top chords */
     mesh(s, box(0.16f, 0.05f, 1.6f), W.lamp_mat[(layout + 1) % 3], side * 8, H + 0.23f, SEG_L * 0.5f, false, false);
     lamp_light(s, side * 8, H + 0.8f, SEG_L * 0.5f, (layout + 1) % 3, 4, 5);
@@ -414,8 +513,21 @@ static void build_orbital(t3_object *s, int layout, uint32_t seed) {
 static void melt_channel(t3_object *s, float x) {
   const float w = 3.0f;
   for (int e = -1; e <= 1; e += 2) mesh(s, box(0.5f, 0.6f, SEG_L), W.trim_mat, x + e * (w * 0.5f + 0.25f), 0.3f, SEG_L * 0.5f, true, true);
+  /* Refractory joints and braces interrupt the silhouette of the banks. */
+  for (int e = -1; e <= 1; e += 2) {
+    for (int k = 0; k < 6; k++) {
+      float z = (k + 0.5f) * 4;
+      fitting(x + e*1.59f,0.6f,z,0.91f,0.23f,0.32f,e*0.28f);
+    }
+  }
   t3_geometry *g = t3_plane_geometry_new(w, SEG_L, 1, 1);
   t3_geometry_rotate_x(g, -1.5707963f);
+  /* Phase-shift one bank without breaking the joins between segments. */
+  if (x > 0) {
+    t3_attribute *uv = g->attributes[T3_ATTR_UV];
+    float *p = uv->array;
+    for (int i = 0; i < uv->count; i++) p[i*2+1] += 0.118f;
+  }
   mesh(s, g, W.lava_mat, x, 0.04f, SEG_L * 0.5f, false, false);
   for (int k = 0; k < 3 && W.lava_lights < SEGS * 6; k++) {
     t3_light *l = t3_point_light_new(0xff6a20, 0, 9, 2);
@@ -423,7 +535,7 @@ static void melt_channel(t3_object *s, float x) {
     t3_object_set_position(l, x, 1.2f, SEG_L * (k + 0.5f) / 3);
     t3_object_add(s, l);
     t3_release(l);
-    W.lava_light_k[W.lava_lights] = 5 + 1.5f * (float)k;
+    W.lava_light_k[W.lava_lights] = 11 + 2.1f * (float)k;
     W.lava_light[W.lava_lights++] = l;
   }
 }
@@ -458,6 +570,16 @@ static void pit(t3_object *s, int seg) {
     mesh(s, box(0.3f, 0.25f, l + 1.2f), W.steel_mat, e * (PIT_X + 0.3f), 0.12f, zc, false, true);
     mesh(s, box(w + 1.2f, 0.25f, 0.3f), W.steel_mat, 0, 0.12f, e < 0 ? PIT_Z0 - 0.3f : PIT_Z1 + 0.3f, false, true);
   }
+  /* Paired safety markings across the lip and ribs down in the shaft. */
+  for (int side = -1; side <= 1; side += 2) {
+    float z = zc + side * (l * 0.5f + 0.3f);
+    for (int k = -5; k <= 5; k++)
+      fitting(k * 0.88f,0.27f,z,0.41f,0.05f,0.59f,side*0.48f);
+    for (int k = -2; k <= 2; k++)
+      fitting(side*4.83f,-3.95f,zc+k*2.54f,0.36f,7.55f,0.41f,0);
+    mesh(s,box(0.24f,0.17f,11.5f),W.lamp_mat[1],side*4.53f,-1.56f,zc,false,false);
+    lamp_light(s,side*4,-1.2f,zc,1,13,6);
+  }
   /* the floor and its machinery: two great pipes across, a turbine housing, struts up the walls */
   t3_geometry *g = t3_plane_geometry_new(w, l, 1, 1);
   t3_geometry_rotate_x(g, -1.5707963f);
@@ -469,12 +591,20 @@ static void pit(t3_object *s, int seg) {
   }
   mesh(s, cyl(2.0f, 2.2f, 2.4f, 28), W.trim_mat, -1.5f, -PIT_D + 1.2f, zc, false, true);
   mesh(s, torus(2.1f, 0.18f, 28, 8), W.steel_mat, -1.5f, -PIT_D + 2.45f, zc, false, true);
+  /* A deep intake with pitched vanes, never a flat cylinder cap. */
+  mesh(s, cyl(1.92f,1.94f,0.18f,32),W.dark_mat,-1.5f,-PIT_D+2.51f,zc,false,true);
+  for (int k = 0; k < 14; k++) {
+    float a = k * 0.44879895f;
+    fitting(-1.5f + sinf(a)*1.19f,-PIT_D+2.65f,zc+cosf(a)*1.19f,0.23f,0.14f,1.38f,a+0.44f);
+  }
+  mesh(s, cyl(0.52f,0.76f,0.37f,24),W.steel_mat,-1.5f,-PIT_D+2.77f,zc,false,true);
+  mesh(s, torus(1.86f,0.054f,32,6),W.lamp_mat[1],-1.5f,-PIT_D+2.7f,zc,false,false);
   for (int k = 0; k < 4; k++) mesh(s, box(0.25f, PIT_D, 0.25f), W.steel_mat, (k & 1 ? 1 : -1) * (PIT_X - 0.2f), -PIT_D * 0.5f, PIT_Z0 + 1 + (k / 2) * (l - 2), false, true);
   if (W.pits >= SEGS) return;
   /* the work light: warm, it sweeps slowly up and down the pit (world_sync) */
   t3_light *wl = t3_point_light_new(0xffc080, 0, 14, 2);
-  wl->color = (t3_color){ 1, 0.72f, 0.42f };
-  wl->intensity = 26;
+  wl->color = (t3_color){ 1, 0.37f, 0.09f };
+  wl->intensity = 58;
   t3_object_set_position(wl, 0, -PIT_D + 4, zc);
   t3_object_add(s, wl);
   t3_release(wl);
@@ -495,7 +625,7 @@ static void pit(t3_object *s, int seg) {
   W.pit_fog[W.pits++] = fog;
 }
 
-static void build_segment(t3_object *s, int layout, int variation) {
+static void populate_segment(t3_object *s, int layout, int variation) {
   uint32_t seed = (uint32_t)layout * 977u + (uint32_t)variation * 31u + 7u;
   if (variation == 1) {
     build_orbital(s, layout, seed);
@@ -523,13 +653,15 @@ static void build_segment(t3_object *s, int layout, int variation) {
   }
   /* mirrored machinery out to the edges */
   for (int side = -1; side <= 1; side += 2) {
-    if (variation == 2) melt_channel(s, side * (9 + hf(seed, 10)));
-    else conduit(s, side * (9 + hf(seed, 10)), 0.42f);
+    if (variation == 2) melt_channel(s, side * 9.75f);
+    else conduit(s, side * 9.75f, 0.42f);
     if (hf(seed, 11) > 0.4f) hatch(s, side * 16, SEG_L * (0.3f + 0.4f * hf(seed, 12)), 2.6f, (layout + 1) % 3);
     else vent(s, side * 16, SEG_L * 0.5f, 4, 6);
     for (int k = 0; k < 3; k++) {
       float z = SEG_L * (0.15f + 0.3f * k) + hf(seed, 20 + k) * 2;
       float w = 2.5f + 3 * hf(seed, 30 + k), d = 2 + 3 * hf(seed, 40 + k), h = 0.4f + 1.2f * hf(seed, 50 + k);
+      /* Stop the access covers at the service corridor. */
+      w = fminf(w, variation == 2 ? 2.18f : 3.16f);
       plate(s, side * (5 + w * 0.5f + 0.5f), z, w, d, h);
     }
     /* lamps in pairs, as the original's status lights */
@@ -541,6 +673,22 @@ static void build_segment(t3_object *s, int layout, int variation) {
     plate(s, side * 31, SEG_L * 0.5f, 6, SEG_L - 2, 2.2f);
   }
   greebles(s, seed);
+}
+
+static void build_segment(t3_object *s, int layout, int variation) {
+  t3_geometry *g = box(1,1,1);
+  t3_attribute *uv = g->attributes[T3_ATTR_UV];
+  float *p = uv->array;
+  for (int i = 0; i < 2 * uv->count; i++) p[i] = 0.074f + 0.139f * p[i];
+  W.enamel = t3_instanced_mesh_new(g,W.enamel_mat,192);
+  t3_release(g);
+  W.fittings = 0;
+  populate_segment(s,layout,variation);
+  W.enamel->count = W.fittings;
+  T3_OBJ(W.enamel)->receive_shadow = true;
+  t3_object_add(s,W.enamel);
+  t3_release(W.enamel);
+  W.enamel = NULL;
 }
 
 static void build_deck(int variation) {
@@ -909,8 +1057,9 @@ void world_free(void) {
   for (int i = 0; i < 2; i++)
     if (W.hitbox_mat[i]) t3_release(W.hitbox_mat[i]);
   if (W.planet_mat) t3_release(W.planet_mat);
+  if (W.solar_mat) t3_release(W.solar_mat);
   if (W.lava_mat) t3_release(W.lava_mat);
-  t3_material *mats[] = { W.deck_mat, W.trim_mat, W.dark_mat, W.grate_mat, W.lamp_mat[0], W.lamp_mat[1], W.lamp_mat[2], W.lamp_halo[0], W.lamp_halo[1], W.lamp_halo[2], W.pipe_mat, W.steel_mat, W.shield_mat, W.bomb_mat, W.warn_mat };
+  t3_material *mats[] = { W.deck_mat, W.trim_mat, W.dark_mat, W.grate_mat, W.lamp_mat[0], W.lamp_mat[1], W.lamp_mat[2], W.lamp_halo[0], W.lamp_halo[1], W.lamp_halo[2], W.pipe_mat, W.steel_mat, W.enamel_mat, W.shield_mat, W.bomb_mat, W.warn_mat };
   for (size_t i = 0; i < sizeof mats / sizeof mats[0]; i++)
     if (mats[i]) t3_release(mats[i]);
   for (int k = 0; k < PU_KINDS; k++) {

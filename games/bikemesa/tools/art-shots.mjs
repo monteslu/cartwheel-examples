@@ -5,7 +5,7 @@
 //
 // shots       1920x1080 play shots with the HUD, one per track named in art/art.json's labels (the self-playing
 //             build rides each: BIKEMESA_START_TRACK, BIKEMESA_AUTORIDE); --art writes art/shot-1..4.jpg
-// readme      the same ride of Red Rock Run a little later; --art writes docs/screenshots/bikemesa.jpg
+// readme      the loop on Red Rock Run with the normal gameplay camera; --art writes docs/screenshots/bikemesa.jpg
 // title       1920x1080, the title screen as the game draws it; --art writes art/title.jpg
 // background  3840x2160, the canyon from far back with no HUD (BIKEMESA_CAM_WIDE); --art writes art/background.jpg
 // cover       1200x1800 key art cut from a 4K frame of the rider in the canyon (BIKEMESA_ART_CAM), the logo
@@ -55,8 +55,8 @@ const jpg = (from, to, q = 90) => magick(from, '-quality', String(q), to);
 
 // each play shot: its track (art.json's labels, in order) and the frame of the ride it is taken at
 const SHOTS = [
-  { track: 1, frame: +arg('--f1', 960) },   // Red Rock Run, the loop ahead
-  { track: 6, frame: +arg('--f2', 610) },   // Leaf Fall, the boardwalk past the barn
+  { track: 1, frame: +arg('--f1', 1300) },   // Red Rock Run, airborne above the boardwalk
+  { track: 6, frame: +arg('--f2', 610) },   // Leaf Fall, the boardwalk under autumn trees
   { track: 5, frame: +arg('--f3', 760) },   // Dune Sea
   { track: 14, frame: +arg('--f4', 640) },  // Big Top Tumble, the circus tents
 ];
@@ -71,7 +71,7 @@ async function run() {
     }
   if (ONLY.includes('readme')) {
     await load('bikemesa_auto.wasc', RIDE(1), [1920, 1080]);
-    await shot(+arg('--fr', 560), join(OUT, 'readme.png'));
+    await shot(+arg('--fr', 850), join(OUT, 'readme.png'));
     if (WRITE_ART) jpg(join(OUT, 'readme.png'), join(ROOT, 'docs/screenshots/bikemesa.jpg'), 88);
   }
   if (ONLY.includes('title')) {
@@ -85,15 +85,15 @@ async function run() {
     if (WRITE_ART) jpg(join(OUT, 'background.png'), join(ART, 'background.jpg'), 88);
   }
   if (ONLY.includes('cover')) {
-    // from above and ahead of the rider as the loop comes up; the middle third of the frame is the cover
-    await load('bikemesa_auto.wasc', { ...RIDE(1), BIKEMESA_NO_HUD: 1, BIKEMESA_ART_CAM: `"${arg('--cover-cam', '2.6 2.4 4.0 0.85')}"` }, [3840, 2160]);
+    // from above and ahead of the rider after the loop, leaving room for both wheels and the track
+    await load('bikemesa_auto.wasc', { ...RIDE(1), BIKEMESA_NO_HUD: 1, BIKEMESA_ART_CAM: `"${arg('--cover-cam', '2.6 2.4 6.2 0.85')}"` }, [3840, 2160]);
     await shot(+arg('--fc', 1010), join(OUT, 'cover-4k.png'));
-    magick(join(OUT, 'cover-4k.png'), '-crop', `1440x2160+${arg('--cover-x', 710)}+0`, '+repage', '-resize', '1200x1800', join(OUT, 'cover-plain.png')); // two thirds as wide as it is tall, round the rider (--cover-x: its left edge in the 4K frame)
+    magick(join(OUT, 'cover-4k.png'), '-crop', `1440x2160+${arg('--cover-x', 1100)}+0`, '+repage', '-resize', '1200x1800', join(OUT, 'cover-plain.png')); // two thirds as wide as it is tall, round the rider (--cover-x: its left edge in the 4K frame)
     magick(join(OUT, 'cover-plain.png'), '(', join(ART, 'logo.png'), '-trim', '+repage', '-resize', '1040x', ')', '-gravity', 'north', '-geometry', '+0+70', '-composite', join(OUT, 'cover.png'));
     if (WRITE_ART) jpg(join(OUT, 'cover.png'), join(ART, 'cover.jpg'));
   }
   if (ONLY.includes('icon')) {
-    await load('bikemesa_auto.wasc', { ...RIDE(6), BIKEMESA_NO_HUD: 1, BIKEMESA_ART_CAM: `"${arg('--icon-cam', '0.9 0.5 3.4 0.75')}"` }, [1920, 1080]);
+    await load('bikemesa_auto.wasc', { ...RIDE(6), BIKEMESA_NO_HUD: 1, BIKEMESA_ART_CAM: `"${arg('--icon-cam', '0.9 0.5 4.4 0.75')}"` }, [1920, 1080]);
     await shot(+arg('--fi', 700), join(OUT, 'icon-1080.png'));
     magick(join(OUT, 'icon-1080.png'), '-gravity', 'center', '-crop', '53.33%x94.8%+0+0', '+repage', '-resize', '512x512!', join(OUT, 'icon.png')); // a square from the frame's middle
     if (WRITE_ART) magick(join(OUT, 'icon.png'), join(ART, 'icon.png'));
