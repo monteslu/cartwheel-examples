@@ -5,6 +5,8 @@ game_app = racer
 
 name = "racer"
 app = "racer"
+# the most pads the game reads at the same time (the cart manifest's players)
+players = 4
 title = "Racer"
 app_id = "org.cartwheel.racer"
 export.linux-x64.platform = "linux-x64"

@@ -3,6 +3,11 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## 0.44.0
+
+- **Bike Mesa, Bomberdude, Derby, Pugball and Racer** say in their carts that four can play at once (the manifest's `players`), so a launcher or play.wasmcart.org can offer them to several people. Chromite and Spout are for one player and say nothing.
+- **Every game**: built against Cartwheel Engine v0.128.0, which writes that count into the cart from the game's project.
+
 ## 0.43.1
 
 - **Bike Mesa**: the cover shows the game again: a rider upside down at the top of Red Rock Run's loop, with the track and the canyon around them, instead of a close-up of the rider.

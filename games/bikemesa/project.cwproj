@@ -2,6 +2,8 @@
 ; (CI packages each from the tree scripts/build.sh made for the platform: --build build/<target>)
 name = "BikeMesa"
 app = "bikemesa"
+# the most pads the game reads at the same time (the cart manifest's players)
+players = 4
 title = "BikeMesa"
 app_id = "org.cartwheel.bikemesa"
 export.linux-x64.platform = "linux-x64"
