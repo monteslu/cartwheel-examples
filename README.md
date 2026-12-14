@@ -18,7 +18,7 @@ what is what.
 ### BikeMesa
 
 
-![BikeMesa: riding the Red Rock Run canyon track](docs/screenshots/bikemesa.jpg)
+![BikeMesa rider kicking up dust on the wooden track at Red Rock Run](docs/screenshots/bikemesa.jpg)
 
 A downhill bike game. A 2D Box2D bicycle and rider ride hand-shaped lines
 through nineteen 3D worlds, from a red rock canyon and a snowy slope to a
