@@ -292,6 +292,13 @@ export function shapeTrunk(body, s) {
       x = lerp(x, xc + (x - xc) * kx, wt);
       z = lerp(z, z * kz(y), Math.min(1, wt * 1.6)); // (the flank's edge is part the arm's: drawn in all the same)
     }
+    // Ease the sturdy rider's lower back into the saddle. Shape the base
+    // before fitting both garments so the shirt stays over the waistband.
+    if (sturdy && x < 0) {
+      const seat = smooth(HIP_Y - 0.18, HIP_Y - 0.035, y) * smooth(HIP_Y + 0.19, HIP_Y + 0.035, y);
+      const pelvis = wt + wOf(i, BI.thighL) + wOf(i, BI.thighR);
+      x += 0.027 * seat * pelvis * smooth(0.025, 0.135, -x);
+    }
     // the hero's deltoids made an ordinary shoulder's: drawn in toward the arm's line, most at the shoulder's point
     const wu = wOf(i, BI.uarmL) + wOf(i, BI.uarmR);
     if (wu > 0) {
