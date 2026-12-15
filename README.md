@@ -375,7 +375,9 @@ CW_TEST_GPU=software node tests/gate.mjs bikemesa-auto --hosts native --gpu webg
 ### Graphics presets
 
 Every game has the engine's five graphics presets (Very Low, Low, Medium, High, Ultra, plus Auto), and the
-resolution is a setting of its own that no preset changes. Four kinds of check hold them, each a script gate in
+resolution is a setting of its own that no preset changes. As a cart, every game's Graphics page also has the engine's
+Display resolution (Auto, the size the host asks for, or 720p, 1080p, 1440p, 2160p), so a player picks the picture's
+size in the game; Chromite opens the page with fire on its title's graphics line. Four kinds of check hold them, each a script gate in
 `tests/gates.json` run inside a GPU suite (`node deps/cartwheel-engine/tools/with-gpu-suite.mjs <name> node <script>`):
 
 - `tests/<game>-quality.mjs`: every program state the game draws at every preset, on GL and WebGPU, is in its

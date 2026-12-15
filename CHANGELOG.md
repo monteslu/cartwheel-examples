@@ -3,6 +3,12 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## 0.46.0
+
+- **Every game**: a Display resolution setting in the Graphics page: Auto (the size the player's host asks for, as before), 720p, 1080p, 1440p or 2160p. On play.wasmcart.org, which asks every game for 720p, a player can pick 1080p or 1440p in the game itself. The page asks before it keeps a larger size and goes back after ten seconds without an answer; menus, HUD and text keep their layout and get sharper, and the choice is saved with the other graphics settings.
+- **Chromite**: fire on the title's graphics line opens the Graphics page, with every setting on its own; left and right still step the preset.
+- **Every game**: built against Cartwheel Engine v0.129.2, which also fixes a stop some frames after the picture was made larger on Low or Very Low in a scene with many lights.
+
 ## 0.45.0
 
 - **Bike Mesa**: the folding starter bike has a low beam, a hinge, a tall stem and a rear suspension block, and the e-bike has a corrected head angle, tube junctions, battery rail, motor and light mounts. Frame ends, sprocket, motor and chain stay attached to the wheels through bounces, at both levels of detail.

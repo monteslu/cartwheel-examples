@@ -34,6 +34,7 @@
 #include "cartwheel/platform.h"
 #include "cartwheel/prompt.h"
 #include "cartwheel/quality.h"
+#include "cartwheel/quality_menu.h"
 #include "cartwheel/render2d.h"
 #include "cartwheel/resource.h"
 #include "cartwheel/vfs.h"
@@ -759,7 +760,28 @@ static void menu_step(int dx) {
   if (G.cursor) sfx(SFX_SELECT, 0.5f), save_write();
 }
 
+/* The Graphics page (cartwheel/quality_menu.h), opened with fire on the title's graphics line: every setting on its
+ * own, the display resolution among them. It has the presses while it shows (update), and the press that closes it
+ * is not the title's. */
+static int title_hold;
+static void gfx_page_update(void) {
+  if (!cw_quality_menu_is_open()) return;
+  if (G.state != GS_TITLE) {
+    cw_quality_menu_close();
+    return;
+  }
+  cw_quality_menu_update();
+  if (cw_quality_menu_is_open()) return;
+  title_hold = 12;
+  sfx(SFX_SELECT, 0.5f);
+  SAVE.quality = cw_quality_saved();
+  save_write();
+  if (tex_stale()) begin_world_load(G.variation);
+}
+
 static void title_input(void) {
+  if (title_hold > 0) title_hold--;
+  if (cw_quality_menu_is_open()) return;
   /* the menu: start, skill, start level, rules, graphics, text size, text background */
   int dy = (pressed(G.a_down) ? 1 : 0) - (pressed(G.a_up) ? 1 : 0);
   int dx = (pressed(G.a_right) ? 1 : 0) - (pressed(G.a_left) ? 1 : 0);
@@ -786,8 +808,11 @@ static void title_input(void) {
     }
   }
   bool go = pressed(G.a_start) || pressed(G.a_fire) || click || (mouse_clicked && input_mode == DEV_TOUCH && G.cursor == 0);
-  if (G.state_ticks > 20 && go) {
-    if (G.cursor >= M_GFX) {
+  if (G.state_ticks > 20 && go && !title_hold) {
+    if (G.cursor == M_GFX) {
+      cw_quality_menu_open();
+      sfx(SFX_SELECT, 0.5f);
+    } else if (G.cursor > M_GFX) {
       menu_step(1);
     } else if (G.cursor == M_SKILL || G.cursor == M_LEVEL || G.cursor == M_RULES) {
       G.cursor = 0;
@@ -992,6 +1017,7 @@ static void update(void *u, double dt) {
   (void)u;
   (void)dt;
   cw_quality_auto_measure(G.state == GS_PLAY);
+  gfx_page_update();
   touch_live = G.state == GS_PLAY;
   touch_layout();
   if (A.on) cw_audio_update();
@@ -1238,7 +1264,10 @@ static void menu_lines(char lines[MENU_N][64]) {
   for (int i = M_GFX; i < MENU_N; i++)
     for (char *c = lines[i]; *c; c++) *c = (char)(*c >= 'A' && *c <= 'Z' ? *c + 32 : *c);
 }
-static const char *title_hint(void) { return prompt_touch() ? "tap to launch" : "{up|down} : choose      {fire} : launch"; }
+static const char *title_hint(void) {
+  if (G.cursor == M_GFX) return prompt_touch() ? "tap for every setting" : "{up|down} : choose      {fire} : every setting";
+  return prompt_touch() ? "tap to launch" : "{up|down} : choose      {fire} : launch";
+}
 static title_geo title_layout(float W, float H, float s) {
   title_geo g;
   char lines[MENU_N][64];
@@ -1366,7 +1395,8 @@ static void render(void *u, double alpha) {
   over_headings_drawing = 0;
   cw_vec2 cs = cw_r2d_canvas_size();
   float W = cs.x, H = cs.y, s = H / 540.0f;
-  if (G.state == GS_TITLE) draw_title(W, H, s);
+  if (G.state == GS_TITLE && cw_quality_menu_is_open()) cw_quality_menu_draw(&(cw_quality_menu_style){ .font = font_ui });
+  else if (G.state == GS_TITLE) draw_title(W, H, s);
 #ifdef CHROMITE_AUTOPILOT
   else if (getenv("CHROMITE_NO_HUD")) { /* art aid: a clean look at the 3D */
   }
