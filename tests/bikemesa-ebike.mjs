@@ -13,7 +13,7 @@ async function call(tool,args){
 const cmd=async text=>(await call('wasm',{op:'command',text})).reply;
 const step=frames=>call('frame',{op:'step',frames});
 const hold=buttons=>call('input',{op:'set',ports:[buttons]});
-await call('loadMedia',{platform:'wasmcart',path:cart,deterministicStepMs:16,deterministicSeed:42});
+await call('loadMedia',{platform:'wasmcart',path:cart,wgpu:backend==='webgpu',deterministicStepMs:16,deterministicSeed:42});
 await step(90);await cmd('bike_pick 2');await cmd('track 1');await hold({});await step(200);
 let f=await cmd('fields');assert.equal(f['bike.model'],2);assert(Math.abs(f['bike.velocity'][0])<.1);
 const samples=[f];await hold({south:true});
