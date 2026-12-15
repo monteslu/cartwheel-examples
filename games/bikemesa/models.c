@@ -488,7 +488,7 @@ static t3_object *build_full_frame(const mats *m, t3_geometry *cyl, int model, b
         tube(f,cyl,i&1?m->paint:m->sole,a,b,.0027f,.27f*side);
       }
   } else {
-    /* RadMission mid-step. Keep the top tube clear of the battery,
+    /* A mid-step e-bike. Keep the top tube clear of the battery,
      * which sits on a rail parallel to the down tube. */
     tube(f,cyl,m->paint,(t3_vec2){seat.x*.5f,seat.y*.5f},(t3_vec2){.51f,.62f},.020f,0);
     tube(f,cyl,m->paint,head_lo,BB,.031f,0);

@@ -3,6 +3,10 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## 0.45.0
+
+- **Bike Mesa**: the folding starter bike has a low beam, a hinge, a tall stem and a rear suspension block, and the e-bike has a corrected head angle, tube junctions, battery rail, motor and light mounts. Frame ends, sprocket, motor and chain stay attached to the wheels through bounces, at both levels of detail.
+
 ## 0.44.0
 
 - **Bike Mesa, Bomberdude, Derby, Pugball and Racer** say in their carts that four can play at once (the manifest's `players`), so a launcher or play.wasmcart.org can offer them to several people. Chromite and Spout are for one player and say nothing.
