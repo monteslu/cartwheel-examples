@@ -3,6 +3,10 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## 0.46.2
+
+- **Racer**: a race run without drawing (CW_SIMULATE=1) leaves the grid instead of waiting on the scenery, and a new test, tests/racer-simulation.mjs, runs 50 computer races that way. Carts draw and play as before.
+
 ## 0.46.1
 
 - **Every game**: built against Cartwheel Engine v0.129.3, which lets a debug build of a game close without stopping over the models and materials the game still holds, and compiles text drawn with a style written in the call in a debug build. Release builds and carts draw and play as before.
