@@ -159,6 +159,10 @@ void world_build_road(cw_node scene, const sim *s, const map_def *map) {
   world_reset();
   W.map = map;
   W.scene = scene, W.sim = s, W.checked = false, W.cleaned = false, W.clean_frames = 0;
+  /* CPU simulation has no world_frame to finish scenery cleanup. The
+   * scenery is visual only, so release the countdown on this path. */
+  const char *simulate = getenv("CW_SIMULATE");
+  if (simulate && !strcmp(simulate, "1")) W.cleaned = true;
   W.root = cw_node_new("Node3D", "World");
   cw_node_add_child(scene, W.root);
   /* a battle arena's track is only the sim's frame under the floor: nothing of it is drawn (arena.c draws the arena) */

@@ -518,3 +518,25 @@ the same version.
 
 MIT, see [LICENSE](LICENSE). The fonts keep their own licence (SIL Open Font
 License 1.1), shipped beside each font.
+
+### Racer CPU regression
+
+With an engine checkout that supports `--simulate`, build the native racer
+from source and run the following from this repository. The test requires
+the source engine's runner and a matching simulator build.
+
+```sh
+export CARTWHEEL_ENGINE=../cartwheel-engine
+cmake -S "$CARTWHEEL_ENGINE" -B build/race-check -G Ninja -DCMAKE_BUILD_TYPE=Release -DCW_ENGINE_ONLY=ON -DCW_PROJECT_DIR="$PWD"
+ninja -C build/race-check racer
+export RACER_EXE="$PWD/build/race-check/project/games/racer/racer"
+node tests/racer-simulation.mjs
+node tests/racer-simulation.mjs --matrix
+```
+
+The matrix runs one-lap races across eight maps and three speed classes
+plus a different vehicle on the first map. It runs each configuration
+twice and compares all eight finish ticks, falls and simulation hashes.
+Set `RACER_JOBS` to 1 through 8 to control concurrency. Each invocation
+writes the final states and a summary under `out/racer-simulation-*`.
+The CPU path skips the scenery pass. Keep rendered tests for lane clearance.
