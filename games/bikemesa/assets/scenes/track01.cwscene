@@ -4,13 +4,13 @@
 
 [node name="Sky" parent="." type="ProceduralSky"]
 sun = "../Sun"
-time_of_day = 17.35
+time_of_day = 16.6
 latitude = 34
 declination = 12
 north = 75
 sun_energy = 6.8
-sky_energy = 1.15
-mie = 1.1
+sky_energy = 1.6
+mie = 0.38
 sun_disk_intensity = 1.2
 ground_color = color(0.32, 0.17, 0.08, 1)
 env_update_angle = 2
@@ -25,16 +25,16 @@ shadow_bias = -0.0002
 shadow_normal_bias = 0.02
 
 [node name="Env" parent="." type="WorldEnvironment"]
-ambient_color = color(1, 0.8, 0.62, 1)
-ambient_energy = 0.095
-hemi_energy = 0.55
+ambient_color = color(0.65, 0.8, 1, 1)
+ambient_energy = 0.16
+hemi_energy = 0.75
 
 [node name="Fog" parent="." type="HeightFog"]
-density = 0.008
+density = 0.006
 height_falloff = 0.04
 base_height = -19.0
 use_sky_color = false
-color = color(0.76, 0.43, 0.27, 1)
+color = color(0.42, 0.39, 0.64, 1)
 sun_scatter = 0.35
 sun_g = 0.8
 max_opacity = 0.7
@@ -43,7 +43,7 @@ sky_distance = 500
 
 [node name="Post" parent="." type="PostProcess"]
 tonemap = AGX
-exposure = 1
+exposure = 1.1
 bloom = true
 bloom_intensity = 0.1
 bloom_threshold = 1
@@ -53,7 +53,7 @@ ssao_radius = 0.8
 ssao_intensity = 1
 aa = SMAA
 vignette = true
-vignette_intensity = 0.25
+vignette_intensity = 0.14
 vignette_smoothness = 0.6
 grade = true
 lut = "grades/canyon.cube"

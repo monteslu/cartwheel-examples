@@ -48,18 +48,18 @@ const STEP = 0.25;
 // density; ground colour under the horizon; tone map and exposure; the grade
 // (assets/grades/<name>.cube, tools/make-grade.mjs)
 export const THEMES = {
-  canyon: { tod: 17.35, lat: 34, north: 75, sun: 6.8, sky: 1.15, mie: 1.1, fog: 0.008, fogh: 0.04, haze: [0.76, 0.43, 0.27], ground: [0.32, 0.17, 0.08],
-    amb: [1, 0.8, 0.62], hemi: 0.55, tonemap: 'AGX', exposure: 1.0, grade: 'canyon' },
+  canyon: { tod: 16.6, lat: 34, north: 75, sun: 6.8, sky: 1.6, mie: 0.38, fog: 0.006, fogh: 0.04, haze: [0.42, 0.39, 0.64], ground: [0.32, 0.17, 0.08],
+    amb: [0.65, 0.8, 1], ambient: 0.16, hemi: 0.75, tonemap: 'AGX', exposure: 1.1, grade: 'canyon', vignette: 0.14 },
   alpine: { tod: 7.8, lat: 46, north: 100, sun: 4.7, sky: 1.18, mie: 0.8, fog: 0.009, fogh: 0.03, haze: [0.48, 0.66, 0.94], ground: [0.6, 0.65, 0.72],
     amb: [0.75, 0.82, 1], hemi: 0.55, tonemap: 'AGX', exposure: 1.0, grade: 'alpine' },
   neon: { tod: 19.65, lat: 35, north: 60, sun: 1.2, sky: 1.15, mie: 0.6, fog: 0.014, fogh: 0.06, haze: [0.085, 0.105, 0.27], ground: [0.08, 0.06, 0.12],
     amb: [0.58, 0.7, 1], hemi: 0.85, tonemap: 'AGX', exposure: 1.65, grade: 'neon' },
   jungle: { ambient: 0.23, tod: 9.8, lat: 8, north: 40, sun: 6.2, sky: 1.18, mie: 1.4, fog: 0.018, fogh: 0.08, haze: [0.38, 0.65, 0.57], ground: [0.12, 0.2, 0.06],
     amb: [0.85, 1, 0.75], hemi: 0.69, tonemap: 'AGX', exposure: 0.95, grade: 'jungle' },
-  desert: { tod: 16.85, lat: 26, north: 90, sun: 6.3, sky: 1.1, mie: 1.0, fog: 0.005, fogh: 0.06, haze: [0.98, 0.68, 0.39], ground: [0.62, 0.45, 0.25],
-    amb: [1, 0.9, 0.75], hemi: 0.53, tonemap: 'AGX', exposure: 0.9, grade: 'desert' },
-  autumn: { tod: 16.65, lat: 48, north: 70, sun: 6, sky: 1.25, mie: 0.45, fog: 0.011, fogh: 0.08, haze: [0.68, 0.56, 0.47], ground: [0.19, 0.25, 0.14],
-    amb: [0.78, 0.85, 1], hemi: 0.85, tonemap: 'AGX', exposure: 1.15, grade: null },
+  desert: { tod: 16.1, lat: 26, north: 90, sun: 6.3, sky: 1.6, mie: 0.32, fog: 0.004, fogh: 0.06, haze: [0.87, 0.63, 0.42], ground: [0.74, 0.63, 0.46],
+    amb: [0.6, 0.78, 1], hemi: 0.65, tonemap: 'AGX', exposure: 0.9, grade: 'desert', vignette: 0.14 },
+  autumn: { tod: 15.6, lat: 48, north: 70, sun: 6.4, sky: 1.65, mie: 0.32, fog: 0.008, fogh: 0.08, haze: [0.48, 0.62, 0.78], ground: [0.5, 0.54, 0.54],
+    amb: [0.78, 0.85, 1], ambient: 0.16, hemi: 0.85, tonemap: 'AGX', exposure: 1.15, grade: null, vignette: 0.14 },
   coast: { tod: 15.8, lat: 52, north: 80, sun: 2.7, sky: 0.95, mie: 2.6, fog: 0.016, fogh: 0.04, haze: [0.29, 0.45, 0.57], ground: [0.2, 0.24, 0.26],
     amb: [0.72, 0.8, 0.9], hemi: 0.73, tonemap: 'AGX', exposure: 1.1, grade: 'coast' },
   cosmic: { tod: 18.85, lat: 20, north: 30, sun: 3, sky: 1.25, mie: 0.5, fog: 0.009, fogh: 0.02, haze: [0.19, 0.12, 0.44], ground: [0.1, 0.06, 0.16],
@@ -74,8 +74,8 @@ export const THEMES = {
     amb: [1, 0.95, 0.85], hemi: 0.55, tonemap: 'AGX', exposure: 0.95, grade: 'beach' },
   mars: { tod: 17.45, lat: 20, north: 75, sun: 5.6, sky: 1, mie: 3.8, fog: 0.009, fogh: 0.035, haze: [0.93, 0.39, 0.19], ground: [0.55, 0.3, 0.16],
     amb: [1, 0.75, 0.55], hemi: 0.6, tonemap: 'AGX', exposure: 1.0, grade: 'mars' },
-  circus: { tod: 17.85, lat: 30, north: 75, sun: 6.2, sky: 1.3, mie: 0.8, fog: 0.009, fogh: 0.06, haze: [0.87, 0.43, 0.41], ground: [0.35, 0.16, 0.25],
-    amb: [1, 0.85, 0.75], hemi: 0.85, tonemap: 'AGX', exposure: 1.05, grade: 'beach' },
+  circus: { tod: 17.25, lat: 30, north: 75, sun: 6.2, sky: 1.65, mie: 0.55, fog: 0.008, fogh: 0.06, haze: [0.79, 0.47, 0.52], ground: [0.72, 0.49, 0.52],
+    amb: [0.72, 0.8, 1], ambient: 0.18, hemi: 0.95, tonemap: 'AGX', exposure: 1.15, grade: 'beach', vignette: 0.14 },
   nightburbs: { tod: 23.5, lat: 35, north: 70, sun: 0, sky: 0.12, mie: 0.1, fog: 0.007, fogh: 0.035, haze: [0.04, 0.07, 0.12], ground: [0.025,0.045,0.085],
     amb: [0.38,0.53,0.85], hemi: 1.05, tonemap: 'AGX', exposure: 1.25, grade: null },
   stuntshow: { tod: 17.55, lat: 35, north: 70, sun: 6.4, sky: 1.25, mie: 0.25, fog: 0.008, fogh: 0.04, haze: [0.51, 0.52, 0.73], ground: [0.12, 0.16, 0.24],
@@ -422,7 +422,7 @@ ssao_radius = 0.8
 ssao_intensity = 1
 aa = SMAA
 vignette = true
-vignette_intensity = 0.25
+vignette_intensity = ${th.vignette ?? 0.25}
 vignette_smoothness = 0.6
 grade = ${!th.grade || t.theme === 'stuntshow' ? 'false' : 'true'}
 lut = "grades/${th.grade || 'neon'}.cube"

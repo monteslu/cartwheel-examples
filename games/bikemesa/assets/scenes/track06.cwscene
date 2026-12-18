@@ -4,15 +4,15 @@
 
 [node name="Sky" parent="." type="ProceduralSky"]
 sun = "../Sun"
-time_of_day = 16.65
+time_of_day = 15.6
 latitude = 48
 declination = 12
 north = 70
-sun_energy = 6
-sky_energy = 1.25
-mie = 0.45
+sun_energy = 6.4
+sky_energy = 1.65
+mie = 0.32
 sun_disk_intensity = 1.2
-ground_color = color(0.19, 0.25, 0.14, 1)
+ground_color = color(0.5, 0.54, 0.54, 1)
 env_update_angle = 2
 
 [node name="Sun" parent="." type="DirectionalLight3D"]
@@ -26,15 +26,15 @@ shadow_normal_bias = 0.02
 
 [node name="Env" parent="." type="WorldEnvironment"]
 ambient_color = color(0.78, 0.85, 1, 1)
-ambient_energy = 0.095
+ambient_energy = 0.16
 hemi_energy = 0.85
 
 [node name="Fog" parent="." type="HeightFog"]
-density = 0.011
+density = 0.008
 height_falloff = 0.08
 base_height = -26.8
 use_sky_color = false
-color = color(0.68, 0.56, 0.47, 1)
+color = color(0.48, 0.62, 0.78, 1)
 sun_scatter = 0.35
 sun_g = 0.8
 max_opacity = 0.7
@@ -53,7 +53,7 @@ ssao_radius = 0.8
 ssao_intensity = 1
 aa = SMAA
 vignette = true
-vignette_intensity = 0.25
+vignette_intensity = 0.14
 vignette_smoothness = 0.6
 grade = false
 lut = "grades/neon.cube"
