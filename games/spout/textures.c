@@ -56,17 +56,17 @@ static void gen(int kind, float u, float v, texel *t) {
   static const float BASE[PAPER_KINDS][3] = {
     { 0.95f, 0.93f, 0.88f }, /* white cardstock */
     { 0.74f, 0.56f, 0.38f }, /* kraft */
-    { 0.60f, 0.68f, 0.74f }, /* the pipe: grey-blue */
+    { 0.53f, 0.71f, 0.79f }, /* the pipe: grey-blue */
     { 0.74f, 0.33f, 0.24f }, /* brick */
     { 0.47f, 0.70f, 0.33f }, /* grass green */
     { 0.62f, 0.80f, 0.97f }, /* sky blue */
-    { 0.34f, 0.24f, 0.46f }, /* the spider: a deep plum card */
+    { 0.35f, 0.18f, 0.52f }, /* the spider: a deep plum card */
     { 0.80f, 0.64f, 0.42f }, /* wood-print */
     { 0.93f, 0.90f, 0.84f }, /* the backdrop sheet: tinted by its gradient */
     { 0.92f, 0.90f, 0.86f }, /* plain card (bricks, tinted by material) */
   };
   float f = fibre(u, v, 11u + (uint32_t)kind * 7u);
-  float shade = 0.94f + 0.1f * (f - 0.5f);
+  float shade = 0.96f + 0.28f * (f - 0.5f);
   float r = BASE[kind][0], g = BASE[kind][1], b = BASE[kind][2];
   float h = f, ao = 1;
   if (kind == PAPER_BRICK) {
@@ -102,9 +102,12 @@ static void gen(int kind, float u, float v, texel *t) {
     b = 0.84f + 0.12f * v + 0.03f * wash;
     h = 0.5f + 0.2f * (f - 0.5f);
   } else if (kind == PAPER_PIPE) {
-    /* faint printed seams every quarter */
-    float fy = v * 4 - floorf(v * 4);
-    if (fy < 0.015f) r *= 0.82f, g *= 0.82f, b *= 0.85f, h -= 0.2f;
+    /* Broken, lengthwise pigment granules in the blue wash. */
+    float streak = fbm2(u, v, 71, 13, 2, 119) - 0.5f;
+    r += streak * 0.13f;
+    g += streak * 0.09f;
+    b += streak * 0.05f;
+    h = 0.5f + 0.6f * (f - 0.5f) + 0.09f * streak;
   }
   t->r = r * shade;
   t->g = g * shade;

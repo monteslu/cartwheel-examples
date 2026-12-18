@@ -963,7 +963,10 @@ static void build_spider(t3_object *root) {
   W.body = t3_group_new();
   t3_object_add(W.spider, W.body);
   t3_material *card = paper(PAPER_DARK, 1, 1, 1, 1, 1);
-  t3_material *belly = paper(PAPER_WHITE, 1, 1, 0.85f, 0.45f, 0.55f);
+  t3_material *belly = paper(PAPER_WHITE, 1, 1, 0.98f, 0.34f, 0.42f);
+  /* Keep the coral marking distinct from the plum folds even under the gutter. */
+  belly->emissive = lin(0.9f, 0.17f, 0.09f);
+  belly->emissive_intensity = 0.32f;
   /* folded card body: a faceted abdomen, a smaller head-thorax, a pink stripe */
   t3_geometry *ga = faceted_ico(0.12f);
   t3_mesh *ab = add_mesh(W.body, ga, card, true, false);
@@ -1440,17 +1443,21 @@ void world_sync(const sim *prev, const sim *cur, float alpha, float t, bool stop
     t3_attribute *pa = W.rain->geometry->attributes[T3_ATTR_POSITION];
     float *v = pa->array;
     for (int i = 0; i < RAIN_N; i++) {
-      uint32_t h = (uint32_t)i * 2654435761u;
+      /* Independent fall times keep the shower from looping as a single sheet. */
+      uint32_t h = (uint32_t)(i + 1) * 2654435761u;
+      h = (h ^ (h >> 15)) * 2246822519u;
+      h ^= h >> 13;
+      float size = 0.62f + 0.76f * (h & 255) / 255.0f;
       float rx = ((h >> 8) & 1023) / 1023.0f, rz = ((h >> 18) & 1023) / 1023.0f, ry = ((h * 2246822519u) >> 20) / 4096.0f;
       bool snow = W.L->theme == THEME_WINTER;
-      float y = c.y + 6 - fmodf(ry * 12 + t * (snow ? 1.3f : 9), 12);
+      float y = c.y + 6 - fmodf(ry * 12 + t * (snow ? 1.3f : 9) * (0.5f + 0.5f * size), 12);
       float a = rx * 6.2831853f, r = 0.9f + rz * 5;
       float px = r * cw_sin(a), pz = r * cw_cos(a);
       /* the streak's width runs across the view */
       float dx = W.cam_eye.x - px, dz = W.cam_eye.z - pz, l = sqrtf(dx * dx + dz * dz) + 1e-4f;
-      float ww = snow ? 0.022f : 0.012f, hgt = snow ? 0.045f : 0.42f;
+      float ww = size * (snow ? 0.022f : 0.010f), hgt = size * (snow ? 0.045f : 0.36f);
       if (snow) px += 0.3f * cw_sin(t * 0.8f + i), pz += 0.3f * cw_cos(t * 0.7f + i * 1.3f); /* flakes drift */
-      float wx = -dz / l * ww, wz = dx / l * ww, tilt = snow ? 0 : 0.05f;
+      float wx = -dz / l * ww, wz = dx / l * ww, tilt = snow ? 0 : hgt * (0.14f + 0.05f * cw_sin(t * 1.8f + pz));
       t3_vec3 q[4] = { { px - wx, y, pz - wz }, { px + wx, y, pz + wz }, { px + wx + tilt, y + hgt, pz + wz }, { px - wx + tilt, y + hgt, pz - wz } };
       int o = i * 18, idx[6] = { 0, 2, 1, 0, 3, 2 }; /* wound toward the camera */
       for (int k = 0; k < 6; k++) v[o + k * 3] = q[idx[k]].x, v[o + k * 3 + 1] = q[idx[k]].y, v[o + k * 3 + 2] = q[idx[k]].z;
