@@ -48,7 +48,7 @@ ambient_color = color(1, 0.8481, 0.6383, 1)
 ambient_energy = 0.05
 sky_color = color(1, 0.8481, 0.6383, 1)
 ground_color = color(0.0835, 0.1706, 0.0331, 1)
-hemi_energy = 0.25
+hemi_energy = 0.44
 
 [node name="Fog" parent="." type="HeightFog"]
 density = 0.0025

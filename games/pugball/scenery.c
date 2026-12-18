@@ -322,8 +322,10 @@ static void build_grass(float tint_r, float tint_g, float tint_b) {
     float hw = floor_half(z) - 0.3f;
     x *= hw;
     float yaw = rr(0, 6.2831853f);
-    float s = rr(0.8f, 1.3f);
-    float sy = rr(0.7f, 1.3f);
+    /* Irregular cut heights leave the odd tall blade above close-cropped turf. */
+    float s = rr(0.55f, 1.45f);
+    float growth = rr(0, 1);
+    float sy = 0.28f + 0.94f * growth * growth;
     float v = rr(0.85f, 1.1f);
     gx[n] = x, gz[n] = z, gyaw[n] = yaw, gs[n] = s, gsy[n] = sy;
     /* the mown stripes: the same bands as the floor below */
@@ -387,7 +389,9 @@ static void build_grass(float tint_r, float tint_g, float tint_b) {
     int bi = SC.gband_of[i];
     float sn, c, sc = SC.gs[i];
     cw_sincos(SC.gyaw[i], &sn, &c);
-    float mx[16] = { c * sc, 0, -sn * sc, 0, 0, SC.gsy[i], 0, 0, sn * sc, 0, c * sc, 0, SC.gx[i], 0, SC.gz[i], 1 };
+    /* Flatten each fan along a different heading without touching its roots. */
+    float depth = 0.33f + 0.55f * SC.gsy[i];
+    float mx[16] = { c * sc, 0, -sn * sc, 0, 0, SC.gsy[i], 0, 0, sn * depth, 0, c * depth, 0, SC.gx[i], 0, SC.gz[i], 1 };
     memcpy((float *)SC.gband[bi].im->instance_matrix->array + 16 * (i - SC.gband[bi].start), mx, sizeof mx);
   }
   for (int bi = 0; bi < GRASS_BANDS; bi++)

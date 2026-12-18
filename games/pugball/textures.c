@@ -79,9 +79,9 @@ static float brick(float u, float v, int cols, int rows, float m, uint32_t *id, 
 /* ── generators: u, v in 0..1 -> colour (screen sRGB), height, roughness, ao ── */
 
 static void g_grass(float u, float v, texel *t) {
-  float n1 = fbm(u, v, 4, 4, 41), n2 = fbm(u, v, 32, 3, 42), blade = h01((int)(u * N), (int)(v * N), 43);
+  float n1 = fbm(u, v, 29, 3, 41), n2 = fbm(u, v, 32, 3, 42), blade = h01((int)(u * N), (int)(v * N), 43);
   float k = 0.78f + 0.35f * n1 + 0.15f * (blade - 0.5f);
-  rgb(t, 0.34f * k + 0.08f * n2, 0.6f * k, 0.18f * k);
+  rgb(t, 0.27f * k + 0.08f * n2, 0.65f * k, 0.23f * k);
   if (n1 > 0.66f) {
     float w = clamp01((n1 - 0.66f) * 6);
     t->r = mixf(t->r, 0.6f, w * 0.5f);
@@ -180,18 +180,20 @@ static void g_wood(float u, float v, texel *t) {
 
 
 static void g_sand(float u, float v, texel *t) {
-  float ripple = cw_sin((v * 14 + fbm(u, v, 3, 3, 111) * 2.5f) * 6.2831853f) * 0.5f + 0.5f;
-  float n = fbm(u, v, 16, 3, 112), grain = h01((int)(u * N), (int)(v * N), 113);
-  float k = 0.85f + 0.12f * n + 0.05f * grain;
-  rgb(t, 0.93f * k, 0.78f * k, 0.55f * k);
-  t->h = 0.6f * ripple + 0.2f * n;
-  t->rough = 0.9f;
-  t->ao = 0.8f + 0.2f * ripple;
+  /* Broken grains and compacted patches, including on the curved banks. */
+  float grain = h01((int)(u * N), (int)(v * N), 113);
+  float packed = fbm(u, v, 33, 3, 112);
+  float k = 0.80f + 0.14f * packed + 0.16f * grain;
+  rgb(t, 0.99f * k, 0.84f * k, 0.59f * k);
+  t->h = 0.4f + 0.16f * packed + 0.11f * grain;
+  t->rough = 0.78f + 0.18f * packed;
+  t->ao = 0.88f + 0.12f * grain;
 }
 
 
 static void g_fur(float u, float v, texel *t) {
-  float strand = fbm(u, v, 64, 2, 131) * 0.6f + fbm(u, v, 8, 3, 132) * 0.4f;
+  float bend = fbm(u, v, 8, 3, 132) - 0.5f;
+  float strand = fbm(4 * u + bend * 0.12f, v, 33, 2, 131);
   float k = 0.8f + 0.28f * strand;
   rgb(t, k, k, k);
   t->h = strand;
