@@ -3,6 +3,10 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## 0.46.3
+
+**BikeMesa** has clearer rider silhouettes and softer horizons on Red Rock Run, Dune Sea, Leaf Fall and Big Top Tumble. The new lighting leaves the tracks, physics and scoring unchanged.
+
 ## 0.46.2
 
 - **Racer**: a race run without drawing (CW_SIMULATE=1) leaves the grid instead of waiting on the scenery, and a new test, tests/racer-simulation.mjs, runs 50 computer races that way. Carts draw and play as before.
