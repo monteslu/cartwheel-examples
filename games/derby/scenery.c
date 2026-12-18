@@ -329,24 +329,31 @@ void scenery_flood_profile(bool on) {
 
 /* floodlight towers at the corners: a pole, a bank of lamps aimed in, a
  * beam through the haze (a cone of its own where the fog is not volumetric) */
-#define FLOOD_RGB 1, 0.66f, 0.36f, 1 /* sodium: the warm dusk the bowl is lit by (a whiter flood read grey and flat on the sheets) */
 static void floodlights(cw_node root) {
   t3_material *st = phys(lin(0.5f, 0.5f, 0.52f), 0.5f, 1);
   tex_apply(st, TEX_STEEL, 1, 0.5f, 1);
-  t3_material *lamp = phys(lin(1, 0.98f, 0.9f), 0.2f, 0);
-  lamp->emissive = lin(1, 0.72f, 0.42f);
-  lamp->emissive_intensity = 14;
-  t3_material *beam = t3_mesh_basic_material_new(0xffffff);
-  beam->color = lin(1, 0.7f, 0.42f);
-  beam->transparent = true;
-  beam->opacity = 0.015f;
-  beam->vertex_colors = true;
-  beam->blending = T3_ADDITIVE_BLENDING;
-  beam->depth_write = false;
-  beam->side = T3_FRONT_SIDE; /* from inside a cone, nothing: it never fills the screen */
-  /* the four towers' steel and their lamps are one mesh each (two draws a view) */
-  mesh_build steel = { 0 }, lamps = { 0 };
+  /* Sodium at the entrance, cool lamps at the far end. The beam, spot
+   * and shadow-casting substitute all use the same bank's colour. */
+  const float tint[2][3] = { { 1, 0.58f, 0.26f }, { 0.48f, 0.74f, 1 } };
+  mesh_build steel = { 0 }, lamps[2] = { 0 };
+  t3_material *lamp[2], *beam[2];
+  for (int i = 0; i < 2; i++) {
+    t3_color c = lin(tint[i][0], tint[i][1], tint[i][2]);
+    lamp[i] = phys(c, 0.2f, 0);
+    lamp[i]->emissive = c;
+    lamp[i]->emissive_intensity = 14;
+    beam[i] = t3_mesh_basic_material_new(0xffffff);
+    beam[i]->color = c;
+    beam[i]->transparent = true;
+    beam[i]->opacity = 0.015f;
+    beam[i]->vertex_colors = true;
+    beam[i]->blending = T3_ADDITIVE_BLENDING;
+    beam[i]->depth_write = false;
+    beam[i]->side = T3_FRONT_SIDE;
+  }
   for (int k = 0; k < 4; k++) {
+    int bank = k / 2;
+    const float *rgb = tint[bank];
     float sx = k & 1 ? 1.0f : -1.0f, sz = k & 2 ? 1.0f : -1.0f;
     float x = sx * (AW + 4), z = sz * (AL + 4), H = 17;
     t3_object *g = t3_group_new();
@@ -362,11 +369,11 @@ static void floodlights(cw_node root) {
     for (int r = 0; r < 2; r++)
       for (int c = 0; c < 4; c++) {
         t3_mat4_multiply(&m, &hm, &at(-1.17f + c * 0.78f, -0.38f + r * 0.76f, 0.17f));
-        mb_append(&lamps, t3_box_geometry_new(0.62f, 0.62f, 0.06f, 1, 1, 1), &m);
+        mb_append(&lamps[bank], t3_box_geometry_new(0.62f, 0.62f, 0.06f, 1, 1, 1), &m);
       }
     /* the beam: a long cone toward the arena floor */
     float dist = sqrtf(x * x + z * z + H * H);
-    t3_mesh *b = t3_mesh_new(geo_beam(1.1f, 5, dist * 0.8f), beam);
+    t3_mesh *b = t3_mesh_new(geo_beam(1.1f, 5, dist * 0.8f), beam[bank]);
     float pitch = cw_atan2(H, sqrtf(x * x + z * z));
     b->base.position = (t3_vec3){ 0, -dist * 0.4f * cw_sin(pitch), dist * 0.4f * cw_cos(pitch) };
     t3_object_set_rotation(&b->base, 1.5707963f + pitch, 0, 0);
@@ -390,7 +397,7 @@ static void floodlights(cw_node root) {
     snprintf(name, sizeof name, "Flood%d", k);
     cw_node sp = cw_node_new("SpotLight3D", name);
     cw_node_add_child(root, sp);
-    cw_node_set(sp, "color", cw_val_color(FLOOD_RGB));
+    cw_node_set(sp, "color", cw_val_color(rgb[0], rgb[1], rgb[2], 1));
     cw_node_set(sp, "energy", cw_val_float(1000)); /* (Light3D's most) */
     cw_node_set(sp, "angle", cw_val_float(0.72f)); /* sizes its shadow map: the profile shapes the light */
     cw_node_set(sp, "penumbra", cw_val_float(0.55f));
@@ -429,7 +436,7 @@ static void floodlights(cw_node root) {
       static const char *const NAME[4] = { "FloodSun", "FloodSun1", "FloodSun2", "FloodSun3" };
       cw_node sun = cw_node_new("DirectionalLight3D", NAME[k]);
       cw_node_add_child(root, sun);
-      cw_node_set(sun, "color", cw_val_color(FLOOD_RGB));
+      cw_node_set(sun, "color", cw_val_color(rgb[0], rgb[1], rgb[2], 1));
       cw_node_set(sun, "energy", cw_val_float(0));
       cw_node_set(sun, "shadow", cw_val_bool(false));
       cw_node_set(sun, "visible", cw_val_bool(false)); /* off: no light at all, so the other presets' programs stay as they were */
@@ -446,12 +453,15 @@ static void floodlights(cw_node root) {
   }
   t3_object *g = t3_group_new();
   add_part(g, mb_finish(&steel), st, true, true);
-  add_part(g, mb_finish(&lamps), lamp, false, false);
+  for (int i = 0; i < 2; i++) {
+    add_part(g, mb_finish(&lamps[i]), lamp[i], false, false);
+    t3_release(lamp[i]);
+    t3_release(beam[i]);
+  }
   hang(root, "Towers", g);
   t3_release(g);
   t3_release(st);
-  t3_release(lamp);
-  t3_release(beam);
+
 }
 
 /* stacks of crushed cars past the ends of the arena */
@@ -481,20 +491,34 @@ static void car_stacks(cw_node root, uint32_t *h) {
   finish_sectors(root, "Crushed", im, true, 2);
 }
 
-/* a tree line and a few sheds far out, dark against the sky */
+/* Clumps of cottonwoods along the fairground perimeter. Groups leave gaps for
+ * the sunset. The same low-poly volume makes the trunks and overlapping lobes. */
 static void horizon(cw_node root, uint32_t *h) {
-  const int trees = 90;
+  enum { trees = 175, lobes = 11 };
   t3_material *m = phys(lin(0.1f, 0.14f, 0.08f), 0.9f, 0);
-  /* each tree a lumpy canopy (three squashed spheres) on a short trunk, dark against the sky */
-  t3_instanced_mesh *im = t3_instanced_mesh_new(t3_sphere_geometry_new(3.4f, 9, 7), m, trees * 3);
+  t3_instanced_mesh *im = t3_instanced_mesh_new(t3_sphere_geometry_new(1, 6, 5), m, trees * (lobes + 1));
   t3_release(im->mesh.geometry);
   t3_release(m);
+  int n = 0;
+  float grove = 0, base = 0;
   for (int i = 0; i < trees; i++) {
-    float a = CW_TAU * i / trees + hf(h) * 0.05f, r = 120 + hf(h) * 30, s = 0.8f + hf(h) * 0.9f;
+    if (!i || hf(h) < 0.23f) {
+      grove = CW_TAU * hf(h);
+      base = 105 + 54 * hf(h);
+    }
+    float a = grove + 0.32f * (hf(h) - 0.5f), r = base + 18 * hf(h);
     float x = r * cw_sin(a), z = r * cw_cos(a);
-    for (int k = 0; k < 3; k++) {
-      float ox = (hf(h) - 0.5f) * 4 * s, oz = (hf(h) - 0.5f) * 4 * s, oy = (5 + hf(h) * 3) * s, sc = s * (0.7f + 0.35f * hf(h));
-      put(im, i * 3 + k, (t3_vec3){ x + ox, oy, z + oz }, 0, (t3_vec3){ sc, sc * 0.85f, sc });
+    float height = 5 + 13 * hf(h), width = height * (0.17f + 0.24f * hf(h));
+    put(im, n++, (t3_vec3){ x, height * 0.34f, z }, a, (t3_vec3){ width * 0.12f, height * 0.44f, width * 0.12f });
+    float lean = width * (hf(h) - 0.5f);
+    for (int k = 0; k < lobes; k++) {
+      float angle = CW_TAU * hf(h), reach = k ? 0.42f + 0.58f * hf(h) : 0;
+      float y = k ? hf(h) : 0.5f;
+      float radius = width * (k ? 0.32f + 0.31f * hf(h) : 0.78f);
+      float rise = height * (k ? 0.09f + 0.1f * hf(h) : 0.29f);
+      float dx = lean * y + width * reach * (1 - y * y) * cw_sin(angle);
+      float dz = width * reach * (1 - y * y) * cw_cos(angle);
+      put(im, n++, (t3_vec3){ x + dx, height * (0.43f + y * 0.46f), z + dz }, angle, (t3_vec3){ radius, rise, radius });
     }
   }
   finish_sectors(root, "Trees", im, false, 2);

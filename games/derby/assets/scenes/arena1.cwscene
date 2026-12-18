@@ -14,7 +14,7 @@ latitude = 38
 declination = 16
 north = 230
 sun_energy = 3.2
-sky_energy = 0.95
+sky_energy = 1.35
 mie = 2.2
 sun_disk_intensity = 1.4
 ground_color = color(0.16, 0.13, 0.1, 1)
@@ -33,11 +33,11 @@ mode = "CLUSTERED"
 
 [node name="Env" parent="." type="WorldEnvironment"]
 background = color(0.05, 0.07, 0.12, 1)
-ambient_color = color(0.55, 0.64, 0.85, 1)
+ambient_color = color(0.54, 0.7, 1, 1)
 ambient_energy = 0.05
-sky_color = color(0.55, 0.64, 0.85, 1)
+sky_color = color(0.54, 0.7, 1, 1)
 ground_color = color(0.16, 0.13, 0.1, 1)
-hemi_energy = 0.7
+hemi_energy = 1.05
 
 [node name="Fog" parent="." type="HeightFog"]
 density = 0.0065
@@ -56,7 +56,7 @@ volumetric_albedo = color(0.92, 0.84, 0.74, 1)
 [node name="Post" parent="." type="PostProcess"]
 depth_prepass = true
 tonemap = AGX
-exposure = 1.25
+exposure = 1.6
 bloom = true
 bloom_intensity = 0.05
 bloom_threshold = 1
@@ -66,7 +66,7 @@ ssao_radius = 0.7
 ssao_intensity = 1
 aa = SMAA
 vignette = true
-vignette_intensity = 0.26
+vignette_intensity = 0.17
 vignette_smoothness = 0.55
 grade = true
 lut = "grades/dusk.cube"

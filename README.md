@@ -95,13 +95,14 @@ Mouse, pad (the keyboard through the host) or touch. `games/chromite/`
 ### derby
 
 
-![derby: a wreck burning against the wall under the floodlights, dust hanging in the bowl](docs/screenshots/derby.jpg)
+![Sparks fly as a gold Derby sedan hits a red pickup under the floodlights](docs/screenshots/derby.jpg)
 
 A demolition derby. Six cars on Box3D wheels in a walled dirt bowl; hits
 dent the bodywork, then come smoke and fire, and the last car running wins.
-Four floodlight towers light the bowl at dusk and throw the cars' shadows
-across the dirt, their beams hanging in the dust and smoke; a burning wreck
-lights the ground round it and scorches the dirt under it.
+Four towers cast long shadows across the dirt at dusk. Warm and cool beams
+catch the dents in each car as it turns. Beyond the fence,
+clumps of cottonwoods frame the sunset. A burning wreck lights the ground
+around it and scorches the dirt underneath.
 Up to four players split screen, one pad each: players 2-4 join on the
 title with (A), and CPU cars fill the bout to six. Two players share the
 screen top and bottom; three or four take its quarters (with three, the
@@ -127,7 +128,7 @@ in the cart) and `derby-beat`.
 ### pugball
 
 
-![pugball: the cat ball in the back of the net, the stands' shadows across the pitch](docs/screenshots/pugball.jpg)
+![A blue pug vaults over the cat ball near the goal at Sunset Sands](docs/screenshots/pugball.jpg)
 
 Soccer with jet-pack pugs and a round, cross cat for a ball. 1v1 to 3v3 with
 players and CPUs, five stadiums open for exhibitions from the start, and the
@@ -194,7 +195,7 @@ slow newcomer is never cut off because the computer field is home. `games/racer/
 ### spout
 
 
-![spout: the spider climbing the Cottage Downpipe on a sunny day](docs/screenshots/spout.jpg)
+![Spout spider climbing the Cottage Downpipe in the rain](docs/screenshots/spout.jpg)
 
 A paper spider climbs a rain spout. The weather turns from sun to rain;
 rain makes the paper wraps slick and sends water down the spout, so brace

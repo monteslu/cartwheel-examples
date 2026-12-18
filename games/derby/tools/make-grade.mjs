@@ -1,7 +1,6 @@
 // Writes derby's colour grade (assets/grades/<mood>.cube): a 17^3 3D LUT
-// applied after tone mapping. Dusk: desaturated a touch, warm highlights,
-// teal-ish shadows, crushed a little at the bottom, a soft S curve: worn
-// film, not a postcard.
+// applied after tone mapping. Dusk keeps the paint colours in cool
+// shadows and warms the floodlit highlights.
 //
 //   node games/derby/tools/make-grade.mjs
 import { writeFileSync, mkdirSync } from 'node:fs';
@@ -13,8 +12,8 @@ mkdirSync(D, { recursive: true });
 const N = 17;
 const clamp = (x) => Math.max(0, Math.min(1, x));
 const MOODS = {
-  /* sodium against blue hour: teal-cold shadows, warm highlights, a lot less colour, filmic contrast */
-  dusk: { sat: 0.74, sh: [-0.03, 0.008, 0.04], hi: [0.05, 0.02, -0.035], s: 0.62, lift: 0.02, gain: 1.03 },
+  /* sodium against blue hour: preserve separation between paint and rust in shadow */
+  dusk: { sat: 1.12, sh: [-0.009, 0.009, 0.032], hi: [0.04, 0.016, -0.024], s: 0.24, lift: 0.016, gain: 1.04 },
   neutral: { sat: 1, sh: [0, 0, 0], hi: [0, 0, 0], s: 0, lift: 0, gain: 1 },
   night: { sat: 0.8, sh: [-0.02, 0.0, 0.045], hi: [0.04, 0.02, -0.02], s: 0.5, lift: 0.012, gain: 1.0 },
 };

@@ -19,8 +19,8 @@ const str = (s) => JSON.stringify(s);
 const ARENAS = [
   {
     index: 1, title: 'County Fairground Pit', blurb: 'Dirt, diesel and a crowd that came for the wrecks.', theme: 'DUSK', seed: 19,
-    time: 18.98, lat: 38, dec: 16, north: 230, sun: 3.2, sky: 0.95, mie: 2.2, ground: [0.16, 0.13, 0.1],
-    ambient: [0.55, 0.64, 0.85], hemi: 0.42, fog: 0.0075, grade: 'dusk', exposure: 1.25,
+    time: 18.98, lat: 38, dec: 16, north: 230, sun: 3.2, sky: 1.35, mie: 2.2, ground: [0.16, 0.13, 0.1],
+    ambient: [0.54, 0.7, 1], hemi: 1.05, fog: 0.0065, fogStart: 18, prepass: true, vignette: 0.17, grade: 'dusk', exposure: 1.6,
   },
   /* a neutral daylight turntable (tools/turntable.mjs: the cars under plain IBL) */
   {
@@ -52,13 +52,14 @@ for (const m of ARENAS) {
   });
   node('Fog', '.', 'HeightFog', {
     density: f(m.fog), height_falloff: f(0.22), base_height: 0, use_sky_color: true, sun_scatter: f(0.55), sun_g: f(0.82),
-    max_opacity: f(0.7), start_distance: 12, sky_distance: 300,
+    max_opacity: f(0.7), start_distance: m.fogStart ?? 12, sky_distance: 300,
     /* the volumetric grid over the bowl: dark ambient, so the floods' beams carry it */
     ...(m.fog > 0 ? { volumetric_distance: 70, volumetric_ambient: f(0.2), volumetric_albedo: col(0.92, 0.84, 0.74) } : {}),
   });
   node('Post', '.', 'PostProcess', {
+    ...(m.prepass ? { depth_prepass: true } : {}),
     tonemap: 'AGX', exposure: f(m.exposure), bloom: true, bloom_intensity: f(0.05), bloom_threshold: f(1.0), bloom_knee: f(0.6),
-    ssao: true, ssao_radius: f(0.7), ssao_intensity: f(1), aa: 'SMAA', vignette: true, vignette_intensity: f(0.38),
+    ssao: true, ssao_radius: f(0.7), ssao_intensity: f(1), aa: 'SMAA', vignette: true, vignette_intensity: f(m.vignette ?? 0.38),
     vignette_smoothness: f(0.55), grade: true, lut: str(`grades/${m.grade}.cube`), grade_intensity: f(0.9),
     grain: !m.nograin, grain_intensity: f(0.035),
   });

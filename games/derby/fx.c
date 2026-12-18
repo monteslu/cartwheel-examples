@@ -105,7 +105,7 @@ static const char *const DUST[] = { "amount", "70", "lifetime", "1.6", "lifetime
   "turbulence", "0.8", "turbulence_scale", "0.4", "local_coords", "false", NULL };
 static const char *const SMOKE[] = { "amount", "90", "lifetime", "2.6", "lifetime_random", "0.3", "emission_shape", "BOX",
   "emission_extents", "vec3(0.5, 0.1, 0.4)", "direction", "vec3(0, 1, 0)", "spread", "20", "speed_min", "0.8", "speed_max", "1.8",
-  "gravity", "vec3(0.3, 0.6, 0)", "damping", "0.8", "size", "0.7", "size_random", "0.4", "size_curve", "\"0 0.3, 0.3 1, 1 2.4\"",
+  "gravity", "vec3(0.3, 0.6, 0)", "damping", "0.8", "size", "0.88", "size_random", "0.51", "size_curve", "\"0 0.3, 0.3 1, 1 2.4\"",
   "color_ramp", "\"0 0.5 0.5 0.5 0, 0.12 0.45 0.45 0.45 0.5, 1 0.6 0.6 0.6 0\"", "blend", "ALPHA", "soft_distance", "0.5",
   "turbulence", "1.1", "turbulence_scale", "0.35", "local_coords", "false", NULL };
 static const char *const FIRE[] = { "amount", "220", "lifetime", "0.9", "lifetime_random", "0.3", "emission_shape", "BOX",
@@ -149,10 +149,10 @@ static const char *const BOOM[] = { "amount", "160", "lifetime", "0.9", "explosi
 
 /* a hard hit's ring: dirt shoved out flat along the ground from under the contact, widening and settling */
 /* steam off a burst radiator: white, quick to rise and thin out, never as heavy as the engine's smoke */
-static const char *const STEAM[] = { "amount", "40", "lifetime", "1.1", "lifetime_random", "0.3", "emission_shape", "BOX",
+static const char *const STEAM[] = { "amount", "75", "lifetime", "1.1", "lifetime_random", "0.3", "emission_shape", "BOX",
   "emission_extents", "vec3(0.5, 0.05, 0.1)", "direction", "vec3(0, 1, 0.3)", "spread", "25", "speed_min", "1.6", "speed_max", "2.8",
-  "gravity", "vec3(0, 1.2, 0)", "damping", "1.6", "size", "0.45", "size_random", "0.4", "size_curve", "\"0 0.3, 0.3 1, 1 2.2\"",
-  "color_ramp", "\"0 0.85 0.86 0.88 0, 0.1 0.82 0.83 0.85 0.32, 1 0.9 0.9 0.92 0\"", "blend", "ALPHA", "soft_distance", "0.4",
+  "gravity", "vec3(0, 1.2, 0)", "damping", "1.6", "size", "0.64", "size_random", "0.56", "size_curve", "\"0 0.3, 0.3 1, 1 2.2\"",
+  "color_ramp", "\"0 0.85 0.86 0.88 0, 0.1 0.82 0.83 0.85 0.14, 1 0.9 0.9 0.92 0\"", "blend", "ALPHA", "soft_distance", "0.4",
   "turbulence", "1.2", "turbulence_scale", "0.4", "local_coords", "false", NULL };
 static const char *const RING[] = { "amount", "110", "lifetime", "1.5", "lifetime_random", "0.3", "explosiveness", "1", "one_shot", "true",
   "emission_shape", "RING", "emission_radius", "0.9", "emission_inner_radius", "0.7", "emission_normal_speed", "7", "speed_min", "0",
@@ -353,7 +353,7 @@ void fx_events(const sim *s) {
 }
 
 static const char *const SMOKE_RAMP[3] = {
-  "\"0 0.45 0.45 0.46 0, 0.12 0.38 0.38 0.39 0.38, 1 0.5 0.5 0.5 0\"",          /* steam and burning oil, grey */
+  "\"0 0.45 0.45 0.46 0, 0.12 0.38 0.38 0.39 0.22, 1 0.5 0.5 0.5 0\"",          /* steam and burning oil, grey */
   "\"0 0.09 0.085 0.08 0, 0.08 0.07 0.065 0.06 0.72, 1 0.22 0.21 0.2 0\"",      /* thick, oily black */
   "\"0 0.05 0.045 0.04 0, 0.08 0.04 0.038 0.035 0.85, 1 0.2 0.19 0.18 0\"" };   /* a fire's */
 
@@ -456,7 +456,7 @@ void fx_tick(const sim *s) {
     if (lvl != FX.smoke_level[i]) {
       FX.smoke_level[i] = lvl;
       if (lvl >= 1) set_str(FX.smoke[i], "color_ramp", SMOKE_RAMP[lvl == 1 ? 0 : lvl == 2 ? 1 : 2]);
-      cw_node_set(FX.smoke[i], "amount", cw_val_int(lvl == 1 ? 30 : lvl == 2 ? 80 : lvl == 3 ? 120 : 40));
+      cw_node_set(FX.smoke[i], "amount", cw_val_int(lvl == 1 ? 55 : lvl == 2 ? 80 : lvl == 3 ? 120 : 40));
       cw_node_set(FX.smoke[i], "emitting", cw_val_bool(lvl >= 1));
       cw_node_set(FX.fire[i], "emitting", cw_val_bool(lvl == 3));
     }

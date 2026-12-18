@@ -3,6 +3,13 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## 0.46.4
+
+- **Spout** gives the paper scenery a streaked wash and makes the spider easier to follow in the rain. Raindrops now fall independently.
+- **Pugball** has varied grass and beach ripples, with a new gallery view of Sunset Sands.
+
+- **Derby** keeps car colours visible under the floodlights. Reflections follow the dents in the paint, and irregular groups of trees break up the fairground skyline.
+
 ## 0.46.3
 
 **BikeMesa** has clearer rider silhouettes and softer horizons on Red Rock Run, Dune Sea, Leaf Fall and Big Top Tumble. The new lighting leaves the tracks, physics and scoring unchanged.

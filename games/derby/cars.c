@@ -877,8 +877,8 @@ void car_build(car_model *m, int kind, int colour, int number) {
   t3_material *mat[MATS];
   mat[MAT_PAINT] = phys(lin(1, 1, 1), 0.42f, 0);
   tex_apply(mat[MAT_PAINT], TEX_PAINT, 1, 0.35f, 1);
-  mat[MAT_PAINT]->clearcoat = 0.6f;
-  mat[MAT_PAINT]->clearcoat_roughness = 0.28f;
+  mat[MAT_PAINT]->clearcoat = 0.78f;
+  mat[MAT_PAINT]->clearcoat_roughness = 0.21f;
   mat[MAT_PRIMER] = phys(lin(1, 1, 1), 0.9f, 0);
   tex_apply(mat[MAT_PRIMER], TEX_PRIMER, 1, 0.5f, 1);
   mat[MAT_RUST] = phys(lin(1, 1, 1), 0.85f, 0.25f);
@@ -964,8 +964,8 @@ void car_build(car_model *m, int kind, int colour, int number) {
     t3_material *ld = phys(lin(1, 1, 1), 0.42f, 0);
     tex_apply(ld, TEX_PAINT, 1, 0.35f, 1);
     ld->vertex_colors = true;
-    ld->clearcoat = 0.6f;
-    ld->clearcoat_roughness = 0.28f;
+    ld->clearcoat = 0.78f;
+    ld->clearcoat_roughness = 0.21f;
     ld->side = T3_DOUBLE_SIDE;
     m->lid.mesh = t3_mesh_new(m->lid.geo, ld);
     m->lid.mesh->base.cast_shadow = m->lid.mesh->base.receive_shadow = true;
