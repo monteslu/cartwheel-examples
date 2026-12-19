@@ -3,6 +3,11 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## 0.46.5
+
+- **Pugball** moves the title lineup into sunlight. The cover, icon and backdrop show the new lighting, and the four launcher shots now show different plays. Match lighting and controls are unchanged.
+- **Spout** refreshes its launcher title and four gameplay shots, from rain on the cottage downpipe to a bird approaching the barn gutter.
+
 ## 0.46.4
 
 - **Spout** gives the paper scenery a streaked wash and makes the spider easier to follow in the rain. Raindrops now fall independently.

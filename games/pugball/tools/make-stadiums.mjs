@@ -100,6 +100,6 @@ function scene(index, a) {
 
 STADIUMS.forEach((a, i) => writeFileSync(join(D, `stadium${i + 1}.cwscene`), scene(i + 1, a) + '\n'));
 const title = { ...STADIUMS[0], title: 'Pugball', seed: 5,
-  mood: { ...STADIUMS[0].mood, time: 17.6, sun: 6.5, mie: 1.4, fog: 0.003, exposure: 0.9, bloom: 0.06 } };
+  mood: { ...STADIUMS[0].mood, time: 13.75, north: 204, sun: 4.7, hemi: 0.86, mie: 1.2, fog: 0.003, exposure: 0.96, bloom: 0.06 } };
 writeFileSync(join(D, 'title.cwscene'), scene(0, title) + '\n');
 console.log(`wrote ${STADIUMS.length} stadiums and the title to ${D}`);

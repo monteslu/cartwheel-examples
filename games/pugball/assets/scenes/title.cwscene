@@ -11,13 +11,13 @@ match_secs = 300
 
 [node name="Sky" parent="." type="ProceduralSky"]
 sun = "../Sun"
-time_of_day = 17.6
+time_of_day = 13.75
 latitude = 40
 declination = 14
-north = 25
-sun_energy = 6.5
+north = 204
+sun_energy = 4.7
 sky_energy = 1
-mie = 1.4
+mie = 1.2
 sun_disk_intensity = 1.2
 ground_color = color(0.0835, 0.1706, 0.0331, 1)
 env_update_angle = 2
@@ -38,7 +38,7 @@ ambient_color = color(1, 0.8481, 0.6383, 1)
 ambient_energy = 0.05
 sky_color = color(1, 0.8481, 0.6383, 1)
 ground_color = color(0.0835, 0.1706, 0.0331, 1)
-hemi_energy = 0.44
+hemi_energy = 0.86
 
 [node name="Fog" parent="." type="HeightFog"]
 density = 0.003
@@ -53,7 +53,7 @@ sky_distance = 400
 
 [node name="Post" parent="." type="PostProcess"]
 tonemap = AGX
-exposure = 0.9
+exposure = 0.96
 bloom = true
 bloom_intensity = 0.06
 bloom_threshold = 1.1

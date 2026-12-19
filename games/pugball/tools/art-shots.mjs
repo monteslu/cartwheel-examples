@@ -33,7 +33,7 @@ const OUT = resolve(ROOT, arg('--out', 'out/pugball-art/now'));
 const ONLY = arg('--only', 'pug,cat,play,cover').split(',');
 const GL_TOO = process.argv.includes('--gl-too');
 const WRITE_ART = process.argv.includes('--art');
-const SHOT_FRAMES = arg('--shot-frames', '820,820,680,680').split(',').map(Number); // each shot's frame: the cat in view
+const SHOT_FRAMES = arg('--shot-frames', '805,425,570,720').split(',').map(Number); // each shot's frame: the cat in view
 const CARTS = resolve(ROOT, arg('--carts', 'build/cart-wgpu/carts'));
 mkdirSync(OUT, { recursive: true });
 
