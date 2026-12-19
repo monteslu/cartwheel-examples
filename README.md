@@ -17,7 +17,6 @@ what is what.
 
 ### BikeMesa
 
-
 ![BikeMesa rider climbing the wooden loop on Red Rock Run](docs/screenshots/bikemesa.jpg)
 
 A downhill bike game. A 2D Box2D bicycle and rider ride hand-shaped lines
@@ -52,6 +51,15 @@ Its fork, handlebars, hub pedals and rider articulate during lane changes.
 Night Burbs adds three big suburban jumps, oak and elm trees, warm porch lights,
 and a huge glowing Moon using NASA lunar imagery. The BMX and alien cross its
 face in normal play; the Moon stays distant throughout the course.
+
+On Candy Comet the chocolate rolls more slowly near the banks. Ride through it to leave a wake and sticky tire marks.
+On Leaf Fall a shallow stream runs across the trail by the cider barn. You can see the lane markings through the water.
+The stream leaves your speed and grip unchanged.
+
+| Candy Comet | Leaf Fall |
+|---|---|
+| ![A rider cuts through glossy folds of chocolate](games/bikemesa/art/shot-5.jpg) | ![A rear wheel kicks up spray at the ford](games/bikemesa/art/shot-6.jpg) |
+
 `games/bikemesa/`
 
 ### BomberDude

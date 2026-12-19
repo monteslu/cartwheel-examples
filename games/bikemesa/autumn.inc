@@ -16,14 +16,32 @@ static void autumn_build(t3_object *root,const track_desc *t) {
   /* Weathered split rails follow the bank, with gaps at discoveries. */
   for(float x=8;x<t->finish_x;x+=3.2f) {
     if(fabsf(x-t->finish_x*.54f)<7 || fabsf(x-t->finish_x*.81f)<8)continue;
+    if(fabsf(x-LEAF_FORD)<3)continue;
     float z=-3.7f,y=bank_surface_y(x,z,0);
     prop(root,cyl,wood,x,y+.64f,z,.075f,1.35f,.075f);
+    if(fabsf(x+1.6f-LEAF_FORD)<3.8f)continue;
     float next=bank_surface_y(x+3.2f,z,0);
     for(int j=0;j<2;j++) {
       t3_mesh *rail=prop(root,box,wood,x+1.6f,(y+next)*.5f+.43f+j*.43f,z,3.24f,.105f,.09f);
       t3_object_set_rotation(&rail->base,0,0,cw_atan2(next-y,3.2f));
     }
   }
+  /* Weathered cobbles gather at the outsides of bends. Keep the ford itself clear. */
+  t3_material *stones[3]={t3_mesh_standard_material_new(0x665548),t3_mesh_standard_material_new(0x45494a),t3_mesh_standard_material_new(0x817564)};
+  t3_geometry *rock=t3_icosahedron_geometry_new(1,1);
+  for(int i=0;i<73;i++) {
+    float z=-2.35f-11.9f*fabsf(cw_sin(i*13.416f));
+    float side=i%2?1:-1;
+    float bend=cw_smoothstep(.5f,8,-z);
+    float mid=LEAF_FORD+bend*(.62f*cw_sin(z*.53f+LEAF_FORD)+.28f*cw_sin(z*1.17f));
+    float x=mid+side*(2.36f+.39f*cw_sin(i*23.71f)+.22f*cw_cos(i*1.09f));
+    float r=.095f+.53f*cw_pow(.5f+.5f*cw_sin(i*9.87f+z),2);
+    if(i<10){x=LEAF_FORD+2.3f*cw_sin(i*4.24f);z=-13.f+.7f*cw_cos(i*1.86f);r+=.57f;}
+    t3_mesh *stone=prop(root,rock,stones[i%3],x,bank_surface_y(x,z,0),z,r,.74f*r,r*(1.13f+.36f*cw_cos(i*5.17f)));
+    t3_object_set_rotation(&stone->base,.3f*cw_sin(x),i*1.76f,.48f*cw_cos(z));
+  }
+  for(int i=0;i<3;i++)t3_release(stones[i]);
+  t3_release(rock);
   /* Red cider barn, a landmark with timber trim and a broad pitched roof. */
   float bx=t->finish_x*.31f,bz=-11,by=bank_surface_y(bx,bz,0);
   prop(root,box,red,bx,by+2.1f,bz,9,4.2f,5);

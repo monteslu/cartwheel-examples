@@ -24,6 +24,7 @@
 #include "cartwheel/quality.h"
 #include "cartwheel/stream.h"
 #include "game.h"
+#define LEAF_FORD 110.0f
 
 /* Scenic residency only: no physics, checkpoint or gameplay objects stream. */
 static cw_stream *city_stream;
@@ -1154,6 +1155,7 @@ static void fill(t3_object *root, const track_desc *t, const theme *th) {
     if(!strcmp(th->name,"desert")&&fabsf(x-t->finish_x*.56f)<8&&fabsf(z+11)<6)continue;
     if(!strcmp(th->name,"xmas")&&x>t->finish_x*.5f-3&&x<t->finish_x*.5f+8&&fabsf(z+4.5f)<2)continue;
     if(!strcmp(th->name,"autumn")&&fabsf(x-t->finish_x*.54f)<2.5f&&fabsf(z+5.8f)<1.8f)continue;
+    if(!strcmp(th->name,"autumn")&&fabsf(x-LEAF_FORD)<2.9f&&z>-15)continue;
     /* Keep vegetation out of the two chocolate streams and the toy pit. */
     if(!strcmp(th->name,"candy") &&
        (fabsf(x-t->finish_x*.34f)<3.7f||fabsf(x-t->finish_x*.73f)<3.7f))continue;
@@ -2658,6 +2660,7 @@ void view_frame(float alpha) {
   pumpkins_frame(1.0f / 60);
   whimsy_tick();
   loose_toys_frame(alpha);
+  ford_frame();
   chocolate_fx_frame();
   cw_xform2 x[MAX_PLANK_MESH];
   float hw[MAX_PLANK_MESH];
@@ -2682,6 +2685,7 @@ void view_frame(float alpha) {
 static bool still_ok(t3_object *o) {
   if (o->type != T3_MESH || o->child_count || !o->visible) return false;
   t3_mesh *m = (t3_mesh *)o;
+  for(int i=0;i<ford_count;i++)if(fords[i].geo==m->geometry)return false;
   if (m->material_count != 1 || !geo_mergeable(m->geometry)) return false;
   const t3_material *mt = m->materials[0];
   if (mt->transparent || mt->transmission > 0) return false;
@@ -2858,6 +2862,7 @@ int view_build_stage(cw_node parent, const track_desc *t, int track_index, int s
   static int still0, chocolate_first;
   if (stage == 0) {
     discovery_parent=parent;
+    ford_count=0;memset(ford_wake,0,sizeof ford_wake);
     chocolate_parent=parent;chocolate_track=t;
     memset(chocolate_prev,0,sizeof chocolate_prev);memset(chocolate_carry,0,sizeof chocolate_carry);memset(chocolate_last,0,sizeof chocolate_last);
     chocolate_marks=0;cw_debug_i32("chocolate.marks",&chocolate_marks);
@@ -2908,6 +2913,7 @@ int view_build_stage(cw_node parent, const track_desc *t, int track_index, int s
     merge_still(root, still0, root->child_count, !strcmp(th->name, "neon"));
     return 8;
   }
+  if(!strcmp(t->theme,"autumn"))ford_create(root,LEAF_FORD,true);
   fog_build(parent, th, track_index);
   ice_patches(root, t);
   planks_build(root);
@@ -3105,6 +3111,12 @@ int view_build_stage(cw_node parent, const track_desc *t, int track_index, int s
   return -1;
 }
 
+static bool wet_tire(float x) {
+  for(int i=0;i<ford_count;i++)
+    if(fabsf(x-fords[i].cx)<(fords[i].water?2.35f:3.15f))return true;
+  return false;
+}
+
 /* one fixed tick: wind, and the motes riding along with the camera's area */
 void view_tick(float rider_x, float rider_y, float speed, bool grounded) {
   wind_t++; /* (the ticks, for wind.hash; the grass sways on the GPU) */
@@ -3137,7 +3149,7 @@ void view_tick(float rider_x, float rider_y, float speed, bool grounded) {
     }
   }
   if (cw_node_valid(dust)) {
-    bool on = grounded && speed > 2.5f;
+    bool on = grounded && speed > 2.5f && !wet_tire(rider_x-.42f);
     cw_node_set(dust, "emitting", cw_val_bool(on));
     cw_node_set(dust, "speed_max", cw_val_float(1 + speed * 0.2f));
   }
@@ -3151,7 +3163,7 @@ void fx_dust(float x, float y, float amount) {
 
 void fx_burst(float x, float y, int kind) {
   (void)kind;
-  if (!cw_node_valid(burst_n)) return;
+  if (wet_tire(x) || !cw_node_valid(burst_n)) return;
   cw_node3d_set_position(burst_n, (t3_vec3){ x, y + 0.2f, 0.3f });
   cw_particles_restart(burst_n);
 }
@@ -3183,6 +3195,7 @@ void view_grass(const cw_node *cameras, int n) {
 void view_forget(void) {
   memset(forest_deer,0,sizeof forest_deer);
   memset(forest_legs,0,sizeof forest_legs);
+  ford_count=0;
   chocolate_track=NULL;chocolate_parent=(cw_node){0};
   if(city_stream)cw_stream_destroy(city_stream);
   city_stream=NULL;

@@ -3,8 +3,9 @@
 //   node games/bikemesa/tools/art-shots.mjs [--out out/bikemesa-art] [--only shots,readme,title,background,cover,icon]
 //                                           [--gl] [--art]
 //
-// shots       1920x1080 play shots with the HUD, one per track named in art/art.json's labels (the self-playing
-//             build rides each: BIKEMESA_START_TRACK, BIKEMESA_AUTORIDE); --art writes art/shot-1..4.jpg
+// shots       1920x1080 play shots with the HUD, one per scene named in art/art.json's labels (the self-playing
+//             build rides each: BIKEMESA_START_TRACK, BIKEMESA_AUTORIDE); --art writes art/shot-1..6.jpg
+// crossings   only the Candy Comet and Leaf Fall fords (shots 5 and 6)
 // readme      the loop on Red Rock Run with the normal gameplay camera; --art writes docs/screenshots/bikemesa.jpg
 // title       1920x1080, the title screen as the game draws it; --art writes art/title.jpg
 // background  3840x2160, the canyon from far back with no HUD (BIKEMESA_CAM_WIDE); --art writes art/background.jpg
@@ -60,15 +61,18 @@ const SHOTS = [
   { track: 6, frame: +arg('--f2', 610) },   // Leaf Fall, the boardwalk under autumn trees
   { track: 5, frame: +arg('--f3', 760) },   // Dune Sea
   { track: 14, frame: +arg('--f4', 640) },  // Big Top Tumble, the circus tents
+  { track: 15, frame: +arg('--f5', 1008) }, // Candy Comet
+  { track: 6, frame: +arg('--f6', 910) }, // Leaf Fall ford
 ];
 const RIDE = (track) => ({ BIKEMESA_START_TRACK: track, BIKEMESA_AUTORIDE: 1 });
 
 async function run() {
-  if (ONLY.includes('shots'))
-    for (let i = 0; i < SHOTS.length; i++) {
+  if (ONLY.includes('shots') || ONLY.includes('crossings'))
+    for (let i = ONLY.includes('shots') ? 0 : 4; i < SHOTS.length; i++) {
       await load('bikemesa_auto.wasc', RIDE(SHOTS[i].track), [1920, 1080]);
       await shot(SHOTS[i].frame, join(OUT, `shot-${i + 1}.png`));
-      if (WRITE_ART) jpg(join(OUT, `shot-${i + 1}.png`), join(ART, `shot-${i + 1}.jpg`));
+      if (WRITE_ART && i >= 4) magick(join(OUT, `shot-${i + 1}.png`), '-sampling-factor', '4:4:4', '-quality', '94', join(ART, `shot-${i + 1}.jpg`));
+      else if (WRITE_ART) jpg(join(OUT, `shot-${i + 1}.png`), join(ART, `shot-${i + 1}.jpg`));
     }
   if (ONLY.includes('readme')) {
     await load('bikemesa_auto.wasc', RIDE(1), [1920, 1080]);

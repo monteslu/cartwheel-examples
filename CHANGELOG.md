@@ -3,6 +3,12 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## Unreleased
+
+- BikeMesa gives Candy Comet two flowing chocolate crossings with glossy folds, slower edges and wheel wakes.
+  Leaf Fall adds a shallow stream by the cider barn. The rear wheel sends up spray in place of dust.
+  Both crossings use the existing riding surface. Two new gameplay shots show them in the launcher.
+
 ## 0.46.5
 
 - **Pugball** moves the title lineup into sunlight. The cover, icon and backdrop show the new lighting, and the four launcher shots now show different plays. Match lighting and controls are unchanged.

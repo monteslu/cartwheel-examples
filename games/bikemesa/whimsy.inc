@@ -316,6 +316,164 @@ static float chocolate_surface(float x,float z) {
   float t=(-TRACK_HALF_W-z)/.3f;
   return track_height_at(x,NULL)*(1-t)+bank_surface_y(x,-TRACK_HALF_W-.3f,0)*t;
 }
+/* A shared grid across each ford. The centre moves faster than the margins.
+ * Height and light sample the same current, so glints follow the folds.
+ * Keep the rest heights fixed to the bank, independent of the physics deck. */
+enum { FLOW_ACROSS=32, FLOW_ALONG=112, FLOW_N=(FLOW_ACROSS+1)*(FLOW_ALONG+1) };
+typedef struct {
+  t3_geometry *geo;
+  float bed[FLOW_N], rest_z[FLOW_N], cx;
+  bool ready;
+  bool water;
+} ford;
+static ford fords[2];
+static int ford_count;
+enum { FLECKS=157 };
+static t3_geometry *foam;
+static struct { float x,z,time,speed; } ford_wake[MAX_RIDERS];
+static t3_object *ford_mist[MAX_RIDERS][14];
+
+
+static void ford_create(t3_object *root,float cx,bool water) {
+  ford *f=&fords[ford_count++];
+  f->cx=cx; f->water=water;f->ready=false;
+  mb b={.colors=!water};
+  for(int j=0;j<=FLOW_ALONG;j++) {
+    float lip=fmaxf(0,(float)(j-FLOW_ALONG+12)/12);
+    float z=TRACK_HALF_W+.055f+.55f*lip-(water?16.f:25.f)*fmaxf(0,1-(float)j/(FLOW_ALONG-12));
+    float bend=cw_smoothstep(.5f,8,-z);
+    float mid=cx+bend*(.62f*cw_sin(z*.53f+cx)+.28f*cw_sin(z*1.17f));
+    float width=(water?2.35f:3.f)+.18f*cw_sin(z*1.3f+cx)+bend*.29f*cw_sin(z*.66f);
+    width*=1-.15f*lip;
+    if(water)width*=.87f+.13f*bend;
+    for(int k=0;k<=FLOW_ACROSS;k++) {
+      float u=2.f*k/FLOW_ACROSS-1,x=mid+width*u;
+      if(water)x+=.16f*u*cw_sin(z*3.4f+u*1.7f)+.11f*u*cw_sin(z*5.3f);
+      float fluting=.5f*cw_sin(11*u+cx)+.32f*cw_sin(23.5f*u)+.18f*cw_cos(31*u);
+      float y=chocolate_surface(x,z)-lip*lip*(3.9f+.85f*fluting);
+      float front=z+lip*(.21f*fluting+.08f*cw_sin(u*6));
+      int i=mb_v(&b,(t3_vec3){x,y,front},(t3_vec3){0,1,0},0,0,1);
+      f->bed[i]=y;f->rest_z[i]=front;
+      if(j&&k) {
+        int a=i-FLOW_ACROSS-2;
+        mb_t(&b,a,i-1,i);mb_t(&b,a,i,a+1);
+      }
+    }
+  }
+  t3_material *m=t3_mesh_physical_material_new(0xffffff);
+  if(water) {
+    m->color=lin(.065f,.42f,.49f);m->roughness=.11f;m->clearcoat=.42f;m->env_map_intensity=.47f;m->clearcoat_roughness=.11f;
+    m->transparent=true;m->opacity=.54f;m->depth_write=false;
+  } else {
+    m->vertex_colors=true;m->roughness=.19f;m->env_map_intensity=.28f;m->specular_intensity=.55f;m->sheen=.09f;m->sheen_color=lin(.72f,.32f,.15f);
+  }
+  f->geo=mb_done(&b);add(root,f->geo,m,false);
+  t3_release(f->geo);t3_release(m);
+  if(water) {
+    t3_geometry *drop=t3_sphere_geometry_new(1,6,4);
+    t3_material *glint=t3_mesh_standard_material_new(0xbceeff);
+    glint->roughness=.13f;
+    for(int r=0;r<MAX_RIDERS;r++)for(int i=0;i<14;i++) {
+      ford_mist[r][i]=&prop(root,drop,glint,0,0,0,.026f,.045f,.026f)->base;
+      ford_mist[r][i]->visible=false;
+    }
+    t3_release(drop);
+    /* A single mesh for the bright edges of small air pockets. */
+    mb bubbles={0};
+    for(int i=0;i<FLECKS;i++) {
+      for(int j=0;j<4;j++)mb_v(&bubbles,(t3_vec3){cx,0,0},(t3_vec3){0,1,0},0,0,1);
+      mb_t(&bubbles,4*i,4*i+1,4*i+2);mb_t(&bubbles,4*i,4*i+2,4*i+3);
+    }
+    foam=mb_done(&bubbles);add(root,foam,glint,false);
+    t3_release(foam);t3_release(glint);
+  }
+}
+
+/* Drift in stream coordinates so the flecks follow the moving bends.
+ * Interpolate the drawn surface instead of floating over a fixed plane. */
+static void ford_foam(const float *p,float now) {
+  float *dst=foam->attributes[T3_ATTR_POSITION]->array;
+  for(int i=0;i<FLECKS;i++) {
+    float seed=i*2.399963f, lane=cw_sin(seed+.7f*cw_cos(i*1.39f));
+    float q=fmodf(i*.381966f+now*(.162f-.043f*lane*lane),1);
+    float u=16+lane*13+.8f*cw_sin(seed+q*13);
+    float v=5+q*94;
+    int a=(int)u+(int)v*(FLOW_ACROSS+1);
+    float du=u-(int)u,dv=v-(int)v,centre[3];
+    for(int k=0;k<3;k++) {
+      const float *b=p+3*a+k,*next=b+3*(FLOW_ACROSS+1);
+      centre[k]=(1-dv)*(b[0]*(1-du)+b[3]*du)+dv*(next[0]*(1-du)+next[3]*du);
+    }
+    float r=(.011f+.017f*(.5f+.5f*cw_cos(i*11.77f)))*cw_smoothstep(0,.08f,q)*(1-cw_smoothstep(.93f,1,q));
+    float len=r*(1.6f+1.2f*cw_sin(seed*1.11f));
+    for(int j=0;j<4;j++) {
+      *dst++=centre[0]+(j==0?-r:j==2?r:0);
+      *dst++=centre[1]+.014f;
+      *dst++=centre[2]+(j==1?len:j==3?-len:0);
+    }
+  }
+  foam->attributes[T3_ATTR_POSITION]->version++;
+}
+
+static void ford_frame(void) {
+  float now=whimsy_time;
+  for(int n=0;n<ford_count;n++) {
+    ford *f=&fords[n];
+    if(f->ready&&!bike_rider_near(f->cx,46))continue;
+    f->ready=true;
+    bool water=f->water;
+    t3_geometry *g=f->geo;
+    float *p=g->attributes[T3_ATTR_POSITION]->array,*c=water?NULL:g->attributes[T3_ATTR_COLOR]->array;
+    for(int i=0;i<FLOW_N;i++) {
+      float u=2.f*(i%(FLOW_ACROSS+1))/FLOW_ACROSS-1, x=p[3*i], z=f->rest_z[i];
+      float edge=1-cw_smoothstep(.78f,1,fabsf(u));
+      float t=now*(water?2.35f:.65f);
+      /* Bounded shear avoids winding a stationary ripple into tight bands on long rides. */
+      float a=x*.96f+.6f*cw_sin(.78f*z-.41f*t);
+      float s=z-t+1.4f*cw_smoothstep(2,2.61f,z)+u*u*(1.1f+.52f*cw_sin(.8f*t+a))+.34f*cw_sin(2.5f*a);
+      float fold=cw_sin(s*2.27f+.8f*cw_sin(a*3.17f+s*.67f));
+      float cross=cw_sin(4.8f*a+1.16f*s+.8f*fold);
+      float crest=.5f+.5f*cw_sin((water?8.7f:3.41f)*s+1.25f*cross+.4f*cw_sin(7.1f*x+t));
+      float shine=crest*crest*crest*crest*(.56f+.44f*cross);
+      float h=water?.079f+.029f*fold+.023f*cross+.037f*crest:.125f+.045f*fold+.025f*cross+.023f*crest;
+      for(int r=0;r<MAX_RIDERS;r++) {
+        float age=now-ford_wake[r].time;
+        if(age<0||age>1.25f||ford_wake[r].speed<=0||z < -4)continue;
+        float dx=x-ford_wake[r].x,dz=z-ford_wake[r].z-age*(water?1.2f:.48f);
+        float ring=sqrtf(dx*dx+dz*dz)-age*(water?2.65f:1.1f)-.32f;
+        float wave=(1-age*.8f)/(1+(water?52:17)*ring*ring);
+        h+=wave*(water?.12f:.19f);shine+=wave*.72f;
+      }
+      float lip=cw_smoothstep(2.055f,2.5f,z);
+      p[3*i+1]=f->bed[i]+edge*(h+.028f)-.021f;
+      p[3*i+2]=z+lip*.052f*cross;
+      if(!water) {
+        float light=.5f+.25f*(fold+cross);
+        shine*=shine;
+        c[3*i]=.051f+.071f*light+.19f*shine;
+        c[3*i+1]=.008f+.016f*light+.062f*shine;
+        c[3*i+2]=.002f+.005f*light+.026f*shine;
+      }
+    }
+    g->attributes[T3_ATTR_POSITION]->version++;
+    if(water)ford_foam(p,now);
+    else g->attributes[T3_ATTR_COLOR]->version++;
+    t3_geometry_compute_vertex_normals(g);
+  }
+  if(ford_count&&fords[0].water)for(int r=0;r<MAX_RIDERS;r++)for(int i=0;i<14;i++) {
+    t3_object *o=ford_mist[r][i];
+    float t=now-ford_wake[r].time-i*.009f,a=i*2.39996f;
+    float speed=ford_wake[r].speed;
+    float h=(2.9f+1.12f*cw_sin(a))*t-5*t*t;
+    o->visible=speed>0&&t>0&&h>0;
+    if(o->visible) {
+      float vx=.27f*speed+1.45f*cw_cos(a);
+      o->position=(t3_vec3){ford_wake[r].x-t*vx,track_height_at(ford_wake[r].x,NULL)+.12f+h,ford_wake[r].z+2*t*cw_sin(a)};
+      t3_object_set_rotation(o,0,0,cw_atan2(vx,2.9f+1.12f*cw_sin(a)-10*t));
+    }
+  }
+}
+
 static void chocolate_quad(mb *b,t3_vec3 *q,bool pool,bool fall,float fall_height,float f0,float f1) {
   int ids[4];
   for(int v=0;v<4;v++) {
@@ -357,18 +515,7 @@ static void chocolate_falls(t3_object *root,const whimsy_parts *p,const track_de
   t3_geometry *pg=mb_done(&pool);add(root,pg,choc,false);t3_release(pg);
   /* Two shallow streams, one from this fall, continuing across the riding deck. */
   for(int crossing=0;crossing<2;crossing++) {
-    float cx=t->finish_x*(crossing?.73f:.34f);mb river={0};
-    for(int j=0;j<60;j++)for(int k=0;k<8;k++) {
-      t3_vec3 q[4];
-      for(int v=0;v<4;v++) {
-        float pz=-23+(j+(v>=2))*.42f;
-        float px=cx+(k+(v==1||v==2)-4)*(.75f+.055f*cw_sin(pz*2.1f))+.16f*cw_sin(pz*1.7f);
-        float ground=chocolate_surface(px,pz);
-        q[v]=(t3_vec3){px,ground+.08f,pz};
-      }
-      chocolate_quad(&river,q,false,false,0,0,0);
-    }
-    t3_geometry *rg=mb_done(&river);add(root,rg,choc,false);t3_release(rg);
+    ford_create(root,t->finish_x*(crossing?.73f:.34f),false);
   }
   /* The opaque curtain curves outward into the plunge pool. */
   mb curtain={0};
@@ -1226,10 +1373,10 @@ static void chocolate_fx_frame(void) {
       if(spray){spray->age+=1.f/60;if(spray->age>(bubble?2.2f:.7f))o->visible=false;}
       else o->visible=choc_splashed[r]&&t<2.2f&&!choc_drop_done[r][i];
       if(!o->visible)continue;
-      float a=i*2.399963f,speed=(2+(i%5)*.75f)*choc_splash_power[r];
+      float a=i*2.399963f,speed=(2.8f+1.6f*cw_sin(i*17.19f))*choc_splash_power[r];
       t3_vec3 start=choc_splash_at[r];
       start.x+=cw_cos(a)*.42f;start.z+=cw_sin(a)*.42f;
-      t3_vec3 next={start.x+(choc_splash_vx[r]+cw_cos(a)*speed)*t,start.y+(3+(i%4))*choc_splash_power[r]*t-5*t*t,start.z+cw_sin(a)*speed*t};
+      t3_vec3 next={start.x+(choc_splash_vx[r]+cw_cos(a)*speed)*t,start.y+(3.75f+1.81f*cw_sin(i*8.54f+r))*choc_splash_power[r]*t-5*t*t,start.z+cw_sin(a)*speed*t};
       t3_vec3 prev=t<.02f?start:o->position;
       if(spray) {
         prev=o->position;spray->velocity.y-=10.f/60;
@@ -1272,7 +1419,11 @@ static void chocolate_fx_frame(void) {
         }
       }
       o->position=next;
-      float size=bubble?.13f:spray?.035f:.07f+(i%4)*.025f;o->scale=(t3_vec3){size,size*(spray?1.4f:1.6f-t*.5f),size};
+      /* Finer drops pinch off the thick splash. Stretch them along the flight path. */
+      float size=bubble?.062f:spray?.023f:.055f+.027f*cw_sin(i*19.31f);
+      float stretch=1+.82f*cw_clampf(fabsf(delta.y)*14+fabsf(delta.x)*3,0,1);
+      o->scale=(t3_vec3){size,size*stretch,size};
+      t3_object_set_rotation(o,0,0,-cw_atan2(delta.x,delta.y));
     }
   }
 }
@@ -1282,9 +1433,17 @@ static const track_desc *chocolate_track;
 static float chocolate_carry[MAX_RIDERS], chocolate_last[MAX_RIDERS], chocolate_prev[MAX_RIDERS];
 static int32_t chocolate_marks;
 void view_chocolate_tick(int rider,float x,float y,float z,bool grounded,bool crashed) {
-  if(!chocolate_track||strcmp(chocolate_track->theme,"candy"))return;
+  if(!chocolate_track||!ford_count)return;
   float dx=x-chocolate_prev[rider];
   float moved=fabsf(dx);chocolate_prev[rider]=x;
+  bool clear=fords[0].water;
+  bool crossing=clear?fabsf(x-LEAF_FORD)<2.2f:chocolate_amount(chocolate_track,x)>.05f;
+  if(crossing&&(grounded||crashed)&&moved<1.0f&&(moved>.012f||crashed)&&
+     (ford_wake[rider].speed==0||whimsy_time-ford_wake[rider].time>.22f)) {
+    ford_wake[rider].x=x;ford_wake[rider].z=z;ford_wake[rider].time=whimsy_time;
+    ford_wake[rider].speed=CW_CLAMP(moved*60,2,22);
+  }
+  if(clear)return;
   if(moved>3&&!crashed){chocolate_carry[rider]=0;chocolate_last[rider]=x;
     choc_splashed[rider]=false;choc_crash_coated[rider]=false;
     for(int i=0;i<24;i++)if(choc_drops[rider][i])choc_drops[rider][i]->visible=false;}
