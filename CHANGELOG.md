@@ -3,7 +3,7 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
-## Unreleased
+## 0.46.6
 
 - BikeMesa gives Candy Comet two flowing chocolate crossings with glossy folds, slower edges and wheel wakes.
   Leaf Fall adds a shallow stream by the cider barn. The rear wheel sends up spray in place of dust.
