@@ -1478,87 +1478,7 @@ static t3_texture *window_tex(void) {
 
 /* Leaf silhouettes live in shared geometry, so the opaque three.c Standard
  * shader shades them without alpha overdraw or a separate draw per leaf. */
-static t3_geometry *forest_leaf_cluster(void) {
-  mb b={0};
-  static const float outline[6][2]={{0,-.35f},{-.35f,-.13f},{-.29f,.16f},{0,.42f},{.29f,.16f},{.35f,-.13f}};
-  for(int i=0;i<20;i++) {
-    float a=i*2.39996323f,h=-.24f+.94f*n3h(i,0,0,terrain_seed);
-    float r=.32f+.45f*((i*11)%17)/17.0f;
-    float cx=cw_cos(a)*r,cz=cw_sin(a)*r,sz=.33f+.25f*n3h(i,1,0,terrain_seed);
-    float side=cw_cos(a*.7f),depth=cw_sin(a*.7f);
-    t3_vec3 n={-depth,.24f,side};
-    int center=mb_v(&b,(t3_vec3){cx,h+.03f,cz},n,.5f,.5f,1);
-    for(int v=0;v<6;v++) {
-      float w=outline[v][0],up=outline[v][1]*.73f;
-      mb_v(&b,(t3_vec3){cx+side*w*sz*2-depth*up,h+up*.58f,cz+depth*w*sz*2+side*up},n,.5f+w,.5f+up,1);
-    }
-    for(int v=0;v<6;v++) {
-      mb_t(&b,center,center+1+v,center+1+(v+1)%6);
-      mb_t(&b,center,center+1+(v+1)%6,center+1+v);
-    }
-  }
-  return mb_done(&b);
-}
-
-/* A layered crown of individual folded leaves, rather than a rock-textured blob. */
-static t3_geometry *autumn_leaf_cluster(void) {
-  mb b={0};
-  for(int i=0;i<38;i++) {
-    float a=i*2.3999632f,yy=1-2*(i+.5f)/38,rr=sqrtf(1-yy*yy);
-    t3_vec3 center={rr*cw_cos(a),yy*.64f,rr*cw_sin(a)};
-    float tilt=.35f+.45f*cw_sin(i*1.7f),size=.22f+.07f*((i*7)%11)/11;
-    t3_vec3 n={cw_cos(a)*tilt,1,cw_sin(a)*tilt};
-    int c=mb_v(&b,center,n,.5f,.5f,1);
-    static const float xy[8][2]={{0,-1},{-.48f,-.3f},{-.95f,.15f},{-.37f,.32f},{0,1},{.37f,.32f},{.95f,.15f},{.48f,-.3f}};
-    for(int k=0;k<8;k++) {
-      float x=xy[k][0]*size,z=xy[k][1]*size;
-      mb_v(&b,(t3_vec3){center.x+x*cw_cos(a)-z*cw_sin(a),center.y-.07f+z*tilt,center.z+x*cw_sin(a)+z*cw_cos(a)},n,0,0,1);
-    }
-    for(int k=0;k<8;k++){mb_t(&b,c,c+1+k,c+1+(k+1)%8);mb_t(&b,c,c+1+(k+1)%8,c+1+k);}
-  }
-  return mb_done(&b);
-}
-
-/* One shared skirt per tier. Alternate the tips and the recesses
- * between them, then turn successive whorls around the trunk. */
-static t3_geometry *pine_boughs(void) {
-  t3_vec2 profile[] = {{0,-.25f},{1,-.48f},{.56f,-.08f},{.16f,.32f},{0,.5f}};
-  t3_geometry *g = t3_lathe_geometry_new(profile, CW_ARRAY_LEN(profile), 22, 0, 6.2831853f);
-  t3_attribute *pos = g->attributes[T3_ATTR_POSITION];
-  float *xyz = pos->array;
-  for (int i = 0; i < pos->count; i++) {
-    float *v = xyz + 3*i;
-    float a = cw_atan2(v[0], v[2]);
-    float tip = .5f + .5f*cw_cos(11*a);
-    float spread = .58f + .42f*tip + .12f*cw_sin(5*a);
-    v[1] += (v[0]*v[0] + v[2]*v[2]) * (.22f*(1-tip) + .08f*cw_sin(3*a));
-    v[0] *= spread;
-    v[2] *= spread;
-  }
-  pos->version++;
-  t3_geometry_compute_vertex_normals(g);
-  return g;
-}
-
-/* Folded blade with an arched spine. Share it across all palm crowns. */
-static t3_geometry *palm_leaf(void) {
-  mb b = {0};
-  for (int i = 0; i <= 12; i++) {
-    float t = i / 12.f, y = t*(2.8f - 3.65f*t);
-    float w = (.045f + .43f*cw_sin(3.1415927f*t)) * (i%2 ? .74f : 1);
-    for (int j = -1; j <= 1; j++) {
-      int k = mb_v(&b, (t3_vec3){2.8f*t, y - j*j*w*.52f, j*w},
-                   (t3_vec3){7.3f*t - 2.8f, 2.8f, j*1.4f}, t, .5f*(j+1), 1);
-      if (i && j > -1) {
-        mb_t(&b, k-4, k-3, k);
-        mb_t(&b, k-4, k, k-1);
-        mb_t(&b, k-4, k, k-3);
-        mb_t(&b, k-4, k-1, k);
-      }
-    }
-  }
-  return mb_done(&b);
-}
+#include "canopy.inc"
 
 static void tree(t3_object *root, t3_geometry *trunk, t3_geometry *crown, t3_material *bark, t3_material *leaves, float x, float y,
                  float z, float h, float r, bool conifer) {
@@ -1566,13 +1486,11 @@ static void tree(t3_object *root, t3_geometry *trunk, t3_geometry *crown, t3_mat
   tk->base.position = (t3_vec3){ x, y + h * 0.5f, z };
   tk->base.scale = (t3_vec3){ 1, h, 1 };
   if (conifer) {
-    for (int k = 0; k < 3; k++) {
-      t3_mesh *c = add(root, crown, leaves, true);
-      float f = 1 - k * 0.25f;
-      c->base.position = (t3_vec3){ x, y + h * (0.45f + k * 0.2f), z };
-      c->base.scale = (t3_vec3){ r * f, h * 0.45f, r * f };
-      t3_object_set_rotation(&c->base, 0, x + 2.4f*k, 0);
-    }
+    t3_mesh *c = add(root, crown, leaves, true);
+    float spread=.8f+.39f*noise3(x,0,z,terrain_seed);
+    c->base.position=(t3_vec3){x,y+.13f*h,z};
+    c->base.scale=(t3_vec3){r*spread,h*1.07f,r};
+    t3_object_set_rotation(&c->base,0,x,.09f*(spread-1));
   } else {
     /* Keep the same nine placement RNG samples as the old three-lobe crown,
      * so a silhouette improvement does not reshuffle the whole forest. */
@@ -1585,8 +1503,8 @@ static void tree(t3_object *root, t3_geometry *trunk, t3_geometry *crown, t3_mat
       float cy=y+h+(k==4?r*.4f:-r*.12f+q[k+3]*r*.25f);
       t3_mesh *c=add(root,crown,leaves,true);
       c->base.position=(t3_vec3){x+ox,cy,z+oz};
-      float size=.62f+q[k+2]*.23f;
-      c->base.scale=(t3_vec3){spread*size,r*(.44f+q[k+3]*.24f),spread*size*(.8f+q[k+1]*.3f)};
+      float size=.72f+q[k+2]*.29f;
+      c->base.scale=(t3_vec3){spread*size,r*(.61f+q[k+3]*.29f),spread*size*(.8f+q[k+1]*.3f)};
       t3_object_set_rotation(&c->base,.12f*cw_sin(a),a,.1f*cw_cos(a));
       if(k<3) {
         float sy=y+h*(.58f+.06f*k),dy=cy-sy;
@@ -1616,11 +1534,13 @@ static void props(t3_object *root, const track_desc *t, const theme *th) {
     float leaf[3] = { 0.42f, 0.55f, 0.4f };
     if (!strcmp(n, "alpine")) leaf[0] = 0.55f, leaf[1] = 0.66f, leaf[2] = 0.58f;
     t3_material *needles = mat(TEX_LEAVES, leaf, 2, 2, 1.2f, 0.85f);
-    t3_geometry *cone = pine_boughs();
+    needles->vertex_colors=true;
+    t3_geometry *cones[4];
+    for(int i=0;i<4;i++)cones[i]=pine_boughs(i,!strcmp(n,"alpine")?.87f:0);
     for (int i = 0; i < 70; i++) {
       float x = -30 + rnd() * (t->length + 60), z = -TRACK_HALF_W - 3 - rnd() * 40, h = 3 + rnd() * 4, r = 1 + rnd() * 0.8f;
       if(!strcmp(n,"coast")&&((fabsf(x-t->finish_x*.55f)<5+r&&fabsf(z+5.5f)<4+r)||(fabsf(x-t->finish_x*.82f)<6+r&&fabsf(z+6)<4+r)))continue;
-      tree(root, trunk, cone, bark, needles, x, bank_y(x, z, kind) - 0.2f, z, h, r, true);
+      tree(root, trunk, cones[i%4], bark, needles, x, bank_y(x, z, kind) - 0.2f, z, h, r, true);
     }
     if (!strcmp(n, "coast")) {
       /* the sea, grey-green and glossy, far below in front */
@@ -1638,7 +1558,7 @@ static void props(t3_object *root, const track_desc *t, const theme *th) {
       t3_release(pl);
       t3_release(sea);
     }
-    t3_release(cone);
+    for(int i=0;i<4;i++)t3_release(cones[i]);
     t3_release(bark);
     t3_release(needles);
   } else if (!strcmp(n, "jungle") || !strcmp(n, "autumn")) {
@@ -1656,17 +1576,11 @@ static void props(t3_object *root, const track_desc *t, const theme *th) {
       crown->roughness=crown2->roughness=1.0f;
     }
     crown->sheen = crown2->sheen = 0;
-    t3_geometry *ico = jungle ? forest_leaf_cluster() : autumn_leaf_cluster();
-    /* Shared coarse leaf cluster: irregular silhouette at a lower triangle
-     * count than the old smooth spheres, reused by every broadleaf tree. */
-    if(!jungle) {
-      t3_attribute *pa=ico->attributes[T3_ATTR_POSITION];float *pv=pa->array;
-      for(int k=0;k<pa->count;k++) {
-        float f=.86f+.28f*noise3(pv[k*3]*3,pv[k*3+1]*3,pv[k*3+2]*3,731);
-        pv[k*3]*=f;pv[k*3+1]*=f;pv[k*3+2]*=f;
-      }
-      pa->version++;
-    }
+    tex_apply(crown,TEX_LEAVES,1,1,.38f,1);
+    tex_apply(crown2,TEX_LEAVES,1,1,.38f,1);
+    crown->vertex_colors=crown2->vertex_colors=true;
+    t3_geometry *canopy[5];
+    for(int i=0;i<5;i++)canopy[i]=leaf_cluster(!jungle,i,i>=3);
     /* The enchanted route needs a continuous treeline with several layers of
      * depth. Keep openings at the deer crossings and the little village so
      * those discoveries remain readable from the bike. Static geometry is
@@ -1690,9 +1604,9 @@ static void props(t3_object *root, const track_desc *t, const theme *th) {
                     (fabsf(x-t->finish_x*.82f)<5+r && z>-12-r)))continue;
       if(!jungle && fabsf(x-t->finish_x*.31f)<10+r && z>-18-r)continue;
       if(!jungle && (fabsf(x-t->finish_x*.54f)<4+r || fabsf(x-t->finish_x*.81f)<4+r) && z>-11-r)continue;
-      tree(root, trunk, ico, bark, two ? crown2 : crown, x, bank_surface_y(x, z, kind) - 0.2f, z, h, r, false);
+      tree(root, trunk, canopy[depth>15?3+i%2:i%3], bark, two ? crown2 : crown, x, bank_surface_y(x, z, kind) - 0.2f, z, h, r, false);
     }
-    t3_release(ico);
+    for(int i=0;i<5;i++)t3_release(canopy[i]);
     t3_release(bark);
     t3_release(crown);
     t3_release(crown2);
@@ -2153,6 +2067,15 @@ static void props2(t3_object *root, const track_desc *t, const theme *th) {
         br->base.position = (t3_vec3){ x + cw_sin(a) * l * 0.5f, by + cw_cos(a) * l * 0.5f, z };
         br->base.scale = (t3_vec3){ 0.05f, l, 0.05f };
         t3_object_set_rotation(&br->base, 0, 0, -a);
+        for(int fork=-1;fork<=1;fork+=2){
+          float u=a+fork*(.27f+.68f*n3h(i,k,fork,terrain_seed));
+          float size=l*(.34f+.37f*n3h(i,k,fork+4,terrain_seed));
+          t3_mesh *twig=add(root,cyl,deadwood,true);
+          twig->base.position=(t3_vec3){x+cw_sin(a)*l+.5f*size*cw_sin(u),
+            by+cw_cos(a)*l+.5f*size*cw_cos(u),z};
+          twig->base.scale=(t3_vec3){.023f,size,.023f};
+          t3_object_set_rotation(&twig->base,0,0,-u);
+        }
       }
     }
     for (float x = 5; x < t->length; x += 24) { /* lamp posts at the back edge */
@@ -2194,11 +2117,11 @@ static void props2(t3_object *root, const track_desc *t, const theme *th) {
     }
     /* the big tree halfway, decorated, a star on top */
     float tx = t->length * 0.45f, tz = -TRACK_HALF_W - 9, ty = bank_y(tx, tz, kind);
-    for (int k = 0; k < 4; k++) {
-      t3_mesh *c = add(root, cone4, pine, true);
-      c->base.position = (t3_vec3){ tx, ty + 3 + k * 2.2f, tz };
-      c->base.scale = (t3_vec3){ 3.6f - k * 0.8f, 3.2f, 3.6f - k * 0.8f };
-    }
+    pine->vertex_colors=true;
+    t3_geometry *fir=pine_boughs(5,.44f);
+    prop(root,fir,pine,tx,ty+.4f,tz,3.8f,11.3f,3.8f);
+    prop(root,cyl,wall,tx,ty+1,tz,.28f,2,.28f);
+    t3_release(fir);
     for (int k = 0; k < 40; k++) {
       float a = rnd() * 6.2831853f, hh = rnd() * 8, rr = (3.4f - hh * 0.35f) * 0.95f;
       t3_mesh *b = add(root, ball, light[k & 3], false);
@@ -2266,12 +2189,12 @@ static void props2(t3_object *root, const track_desc *t, const theme *th) {
         px += cw_sin(a) * l;
         py += cw_cos(a) * l;
       }
-      for (int k = 0; k < 7; k++) {
-        float a = k * .8975979f + x, reach = .86f + .18f*cw_sin(3*a);
+      for (int k = 0; k < 12; k++) {
+        float a = k * 2.3999632f + x, reach = .78f + .42f*n3h(i,k,0,terrain_seed);
         t3_mesh *f = add(root, leaf, frond, true);
         f->base.position = (t3_vec3){px, py, z};
         f->base.scale = (t3_vec3){reach, 1, reach};
-        t3_object_set_rotation(&f->base, 0, -a, .31f*cw_cos(2*a));
+        t3_object_set_rotation(&f->base, 0, -a, -.45f+.088f*k);
       }
     }
     t3_release(leaf);
@@ -2779,7 +2702,8 @@ static void merge_still(t3_object *root, int a, int b, bool city) {
     if (!still_ok(o)) continue;
     t3_mesh *m = (t3_mesh *)o;
     /* City blocks need tight bounds: a 256m batch spans most of the course. */
-    int chunk = (int)floorf(o->position.x / (city ? 32.0f : STILL_CHUNK));
+    float span=m->materials[0]->vertex_colors?48.0f:STILL_CHUNK;
+    int chunk = (int)floorf(o->position.x / (city ? 32.0f : span));
     int depth = city ? (int)floorf(o->position.z / 24.0f) : 0;
     unsigned mask = geo_merge_mask(m->geometry);
     int r = 0;

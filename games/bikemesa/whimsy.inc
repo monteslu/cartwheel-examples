@@ -108,11 +108,12 @@ static t3_geometry *holiday_star(void) {
   for (int i=0;i<10;i++) mb_t(&b,c,i+1,(i+1)%10+1);
   return mb_done(&b);
 }
-static void festive_tree(t3_object *root, const whimsy_parts *p, t3_geometry *star, float x, float y, float z, float s) {
+static void festive_tree(t3_object *root, const whimsy_parts *p, t3_geometry *star, t3_geometry *fir, t3_material *needle, float x, float y, float z, float s) {
   prop(root,p->cyl,p->brown,x,y+0.5f*s,z,0.16f*s,s,0.16f*s);
+  t3_mesh *c=prop(root,fir,needle,x,y+.2f*s,z,1.45f*s,3.9f*s,1.45f*s);
+  t3_object_set_rotation(&c->base,0,x,0);
   for (int j=0;j<3;j++) {
     float r=(1.4f-j*0.36f)*s;
-    prop(root,p->cone,p->green,x,y+(1.4f+j*0.85f)*s,z,r,1.9f*s,r);
     for (int k=0;k<6;k++) {
       float a=k*1.0471976f+j*0.5f;
       prop(root,p->ball,k%2?p->red:p->gold,x+cw_cos(a)*r*0.78f,y+(0.9f+j*0.85f)*s,z+cw_sin(a)*r*0.78f,0.12f*s,0.12f*s,0.12f*s);
@@ -760,11 +761,17 @@ static void whimsical_props(t3_object *root, const track_desc *t, const theme *t
   }
   if(xmas) {
     t3_geometry *star=holiday_star();
+    t3_material *needle=mat(TEX_LEAVES,(float[3]){.33f,.59f,.46f},1,1,.55f,.89f);
+    needle->vertex_colors=true;
+    t3_geometry *fir[3];
+    for(int i=0;i<3;i++)fir[i]=pine_boughs(i,.32f);
     for(int i=0;i<22;i++) {
-      float x=5+i*16, z=-5.5f-(i%3)*3, s=0.65f+(i%4)*0.18f;
+      float x=5+i*16, z=-5.5f-(i%3)*3, s=.68f+.54f*n3h(i,0,0,terrain_seed);
       if(fabsf(x-t->finish_x*.5f)<10) continue; /* room for the mid-course sleigh */
-      festive_tree(root,&p,star,x,bank_y(x,z,kind),z,s);
+      festive_tree(root,&p,star,fir[i%3],needle,x,bank_y(x,z,kind),z,s);
     }
+    for(int i=0;i<3;i++)t3_release(fir[i]);
+    t3_release(needle);
     /* Santa greets riders in the middle of Christmas Town. */
     float x=t->finish_x*.5f,z=-4.5f,y=bank_y(x,z,kind)+0.15f;
     int first=root->child_count;

@@ -5,6 +5,9 @@ carts and desktop and Android builds are on its GitHub release. Entries name the
 
 ## 0.46.10
 
+- Rebuilt trees on nine BikeMesa courses with layered foliage, snow-tipped
+  pines, divided palm fronds and forked bare branches.
+
 - BikeMesa updates all 19 courses with new lighting, road wear, shaded
   shoulders and contact shadows. Sixteen courses have sculpted slopes.
   Moon Base and Red Planet gain crater fields, Downtown gains a more

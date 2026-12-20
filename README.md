@@ -57,6 +57,8 @@ shadows and colored light from nearby scenery. Sixteen courses use
 Moon Base to the snowdrifts of Christmas Town. Downtown, Liberty Leap and
 Night Burbs keep level foundations beneath their buildings and stands.
 The game bakes the shading at load time for both GL and WebGPU.
+Nine courses have new trees. Look for snow on individual pine boughs in Powder Line,
+layered autumn crowns in Leaf Fall and divided palm fronds on Pier Pressure.
 
 A sandstone span rises behind the first descent of Red Rock Run. Look for the balancing rock
 past the wooden loop and the twin openings farther down the canyon.

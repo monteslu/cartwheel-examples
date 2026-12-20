@@ -5,17 +5,17 @@ Each image links to a 1920 × 1080 gameplay capture. The camera, rider and HUD c
 | Course | What to look for |
 | --- | --- |
 | **1. Red Rock Run**<br>[![Red Rock Run](track01.jpg)](track01.jpg) | Low sunlight across the sandstone shelves and a darker lip under the trail. |
-| **2. Powder Line**<br>[![Powder Line](track02.jpg)](track02.jpg) | Blue shadows under the snow cornices and brighter exposed snow. |
+| **2. Powder Line**<br>[![Powder Line](track02.jpg)](track02.jpg) | Blue shadows under the snow cornices and snow on individual pine boughs. |
 | **3. Downtown**<br>[![Downtown](track03.jpg)](track03.jpg) | Tower setbacks, roof lights and varying window proportions above the storefronts. |
 | **4. Enchanted Forest**<br>[![Enchanted Forest](track04.jpg)](track04.jpg) | Cool moss in shaded hollows, with morning light through the canopy. |
 | **5. Dune Sea**<br>[![Dune Sea](track05.jpg)](track05.jpg) | Longer evening shadows and sand collecting in folds beside the track. |
 | **6. Leaf Fall**<br>[![Leaf Fall](track06.jpg)](track06.jpg) | Golden light on the treetops and warm moss on the upper banks. |
 | **7. Storm Cliffs**<br>[![Storm Cliffs](track07.jpg)](track07.jpg) | Rain-darkened ledges rising sharply behind the verge. |
 | **8. Star Road**<br>[![Star Road](track08.jpg)](track08.jpg) | Faceted violet shelves with cyan light cast by the crystals. |
-| **9. Scary Town**<br>[![Scary Town](track09.jpg)](track09.jpg) | Leaning cottages with divided windows, deep eaves and chimneys in the fog. |
-| **10. Christmas Town**<br>[![Christmas Town](track10.jpg)](track10.jpg) | Snowdrifts, warm window light and timber details on the cabins. |
+| **9. Scary Town**<br>[![Scary Town](track09.jpg)](track09.jpg) | Forked bare branches silhouetted against cottages in the fog. |
+| **10. Christmas Town**<br>[![Christmas Town](track10.jpg)](track10.jpg) | Snowdrifts, warm window light and layers of decorated pine boughs. |
 | **11. Moon Base**<br>[![Moon Base](track11.jpg)](track11.jpg) | Raised crater rims and dark bowls in the lunar dust. |
-| **12. Pier Pressure**<br>[![Pier Pressure](track12.jpg)](track12.jpg) | Low, wind-shaped dunes opening toward the sea. |
+| **12. Pier Pressure**<br>[![Pier Pressure](track12.jpg)](track12.jpg) | Divided palm fronds above wind-shaped dunes. |
 | **13. Red Planet**<br>[![Red Planet](track13.jpg)](track13.jpg) | Broken impact rims in rust-colored rock and a low sun. |
 | **14. Big Top Tumble**<br>[![Big Top Tumble](track14.jpg)](track14.jpg) | Rolling grass behind the midway and uneven wear along the timber deck. |
 | **15. Candy Comet**<br>[![Candy Comet](track15.jpg)](track15.jpg) | Rounded pink drifts with cool shadows above the chocolate banks. |

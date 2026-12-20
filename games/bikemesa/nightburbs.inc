@@ -33,15 +33,16 @@ static t3_geometry *burbs_foliage(void) {
   return mb_done(&b);
 }
 static void burbs_tree(t3_object *root,t3_geometry *ball,t3_geometry *cyl,t3_material *bark,t3_material **leaf,float x,float z,bool elm) {
-  float y=bank_surface_y(x,z,4),h=elm?8.5f:5.3f;
+  float y=bank_surface_y(x,z,4),h=(elm?8.5f:5.3f)*(.8f+.42f*noise3(x,0,z,terrain_seed));
   prop(root,cyl,bark,x,y+h*.30f,z,elm?.17f:.28f,h*.6f,elm?.17f:.28f);
   for(int j=0;j<7;j++) {
-    float a=j*6.2831853f/7,spread=elm?2.3f:3.3f;
-    t3_vec3 start={x,y+h*.32f,z},end={x+cosf(a)*spread,y+h*(elm?.82f:.68f),z+sinf(a)*spread};
+    float a=j*2.3999632f+x,spread=(elm?2.3f:3.3f)*(.68f+.55f*noise3(x,j,z,terrain_seed));
+    t3_vec3 start={x,y+h*.32f,z},end={x+cosf(a)*spread,y+h*((elm?.74f:.62f)+.22f*noise3(x,z,j,terrain_seed)),z+sinf(a)*spread};
     liberty_beam(root,cyl,bark,start,end,elm?.085f:.13f);
     for(int k=0;k<3;k++) {
       float q=(k-1)*.65f;
-      prop(root,ball,leaf[(j+k)%3],end.x+q*cosf(a),end.y+q*.4f,end.z+q*sinf(a),elm?1.4f:1.9f,elm?1.8f:1.2f,elm?1.3f:1.65f);
+      t3_mesh *tip=prop(root,ball,leaf[(j+k)%3],end.x+q*cosf(a),end.y+q*.4f,end.z+q*sinf(a),elm?1.4f:1.9f,elm?1.8f:1.2f,elm?1.3f:1.65f);
+      t3_object_set_rotation(&tip->base,.19f*k,a,.29f*q);
     }
   }
   prop(root,ball,leaf[1],x,y+h*.85f,z,elm?2.0f:2.8f,elm?1.6f:1.4f,2.1f);
