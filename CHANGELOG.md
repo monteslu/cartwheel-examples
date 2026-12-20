@@ -3,6 +3,12 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## 0.46.7
+
+- BikeMesa adds a sandstone arch behind the first downhill stretch of Red Rock Run.
+  A signed field shapes the opening when the track loads. The riding line,
+  crash shapes and checkpoint locations stay the same.
+
 ## 0.46.6
 
 - BikeMesa gives Candy Comet two flowing chocolate crossings with glossy folds, slower edges and wheel wakes.

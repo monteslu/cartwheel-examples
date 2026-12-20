@@ -815,6 +815,7 @@ static void bank(t3_object *root, const track_desc *t, const theme *th) {
   enum { NZ = (int)CW_ARRAY_LEN(BANK_ZS), FAR_ROW = 2 };
   /* the bank: the riding surface's ground, paler (dust and sun) */
   float pale[3] = { th->top[0] * 1.08f, th->top[1] * 1.06f, th->top[2] * 1.02f };
+  bool canyon = !strcmp(th->name, "canyon");
   int bank_tex = th->top_tex;
   if (!strcmp(th->name,"neon") || !strcmp(th->name,"stuntshow")) {
     bank_tex=TEX_ASPHALT;
@@ -844,7 +845,14 @@ static void bank(t3_object *root, const track_desc *t, const theme *th) {
         float y = bank_y(x, z, bank_kind) - (j == 0 ? 0.08f : 0);
         float yx = bank_y(x + 0.5f, z, bank_kind) - bank_y(x - 0.5f, z, bank_kind);
         float yz = bank_y(x, z + 0.5f, bank_kind) - bank_y(x, z - 0.5f, bank_kind);
-        mb_v(&b, (t3_vec3){ x, y, z }, (t3_vec3){ -yx, 1, -yz }, x / 5, z / 5, 1);
+        float u = x / 5, v = z / 5;
+        if (canyon) {
+          /* Bend the pebble field across the slope, continuously across
+           * the near/far boundary. Neither axis follows the track. */
+          u = .24f*x + .097f*z + .28f*noise3(.23f*x,.12f*y,.24f*z,701);
+          v = .24f*z - .097f*x + .33f*noise3(.13f*x,.08f*y,.16f*z,809);
+        }
+        mb_v(&b, (t3_vec3){ x, y, z }, (t3_vec3){ -yx, 1, -yz }, u, v, 1);
         if (i > 0 && j > j0) {
           int a = (i - 1) * nz + j - j0 - 1, c = i * nz + j - j0 - 1;
           mb_t(&b, a, c + 1, a + 1);
@@ -852,7 +860,7 @@ static void bank(t3_object *root, const track_desc *t, const theme *th) {
         }
       }
     }
-    t3_material *m = mat(bank_tex, pale, 1, 1, bank_tex == TEX_SAND ? .36f : .6f, 1);
+    t3_material *m = mat(bank_tex, pale, 1, 1, canyon ? .26f : bank_tex == TEX_SAND ? .36f : .6f, 1);
     if (part) far_mat(m);
     t3_geometry *g = mb_done(&b);
     add(root, g, m, false);

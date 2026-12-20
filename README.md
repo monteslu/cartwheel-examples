@@ -22,7 +22,10 @@ what is what.
 A downhill bike game. A 2D Box2D bicycle and rider ride hand-shaped lines
 through nineteen 3D worlds, from a red rock canyon and a snowy slope to
 Downtown Mesa streets, a haunted town, the Moon and Mars, a big-top circus, a low-gravity candy world and a giant toybox.
-On Red Rock Run, Dune Sea, Leaf Fall and Big Top Tumble, softer horizons help you follow the rider through a jump.
+Look through the [sandstone arch](games/bikemesa/art/shot-1.jpg) on Red Rock Run's first descent.
+[The generator](games/bikemesa/canyon-window.inc) cuts a tunnel through a rounded slab
+using signed distance functions, then adds erosion. It turns the zero surface into
+one mesh at track load. The ride and crash simulation use the original terrain.
 Pedal, hop, lean into flips, hold poses in the air and land clean; get it
 wrong and the rider tumbles through a full 3D crash. Up to four players race
 split screen in four lanes, one pad each: two share the screen top and

@@ -578,11 +578,13 @@ static void fossil_bone(t3_object *root,const whimsy_parts *p,t3_material *m,
   float norm=sqrtf(qx*qx+qz*qz+qw*qw);
   bone->base.quaternion=norm>.001f?(t3_quat){qx/norm,0,qz/norm,qw/norm}:(t3_quat){1,0,0,0};
 }
+#include "canyon-window.inc"
 static void canyon_discoveries(t3_object *root,const whimsy_parts *p,const track_desc *t) {
   t3_material *ivory=t3_mesh_standard_material_new(0xcfc0a0);ivory->roughness=.96f;
   t3_material *iron=t3_mesh_standard_material_new(0x493e39);iron->roughness=.78f;
   t3_material *wood=mat(TEX_WOOD,(float[3]){.53f,.35f,.22f},2,1,.5f,.95f);
   t3_material *stone=mat(TEX_SANDSTONE,(float[3]){.72f,.48f,.3f},1,1,.5f,1);
+  canyon_window(root,stone);
   float x=t->finish_x*.49f,z=-4.8f,y=bank_surface_y(x,z,0);
   float low=y,high=y;
   for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++) {
