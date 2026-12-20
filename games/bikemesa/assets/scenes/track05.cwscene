@@ -7,7 +7,7 @@ sun = "../Sun"
 time_of_day = 16.1
 latitude = 26
 declination = 12
-north = 90
+north = 144
 sun_energy = 6.3
 sky_energy = 1.6
 mie = 0.32
@@ -57,7 +57,7 @@ vignette_intensity = 0.14
 vignette_smoothness = 0.6
 grade = true
 lut = "grades/desert.cube"
-grade_intensity = 0.75
+grade_intensity = 0.55
 
 [node name="Camera" parent="." type="Camera3D"]
 position = vec3(0, 3, 14)

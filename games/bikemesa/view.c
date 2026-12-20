@@ -809,6 +809,7 @@ static float bank_surface_y(float x,float z,int kind) {
   float c=bank_y(x0,z1,kind),e=bank_y(x0+1,z1,kind);
   return u>=v?a+(b-a)*u+(e-b)*v:a+(e-c)*u+(c-a)*v;
 }
+#include "relief.inc"
 static void bank(t3_object *root, const track_desc *t, const theme *th) {
   /* rows 0..FAR_ROW the track's back edge, FAR_ROW.. (a metre back and on,
    * farther from the camera than the riding line) distant ground */
@@ -816,6 +817,7 @@ static void bank(t3_object *root, const track_desc *t, const theme *th) {
   /* the bank: the riding surface's ground, paler (dust and sun) */
   float pale[3] = { th->top[0] * 1.08f, th->top[1] * 1.06f, th->top[2] * 1.02f };
   bool canyon = !strcmp(th->name, "canyon");
+  bool field = canyon || !strcmp(th->name,"alpine") || !strcmp(th->name,"desert");
   int bank_tex = th->top_tex;
   if (!strcmp(th->name,"neon") || !strcmp(th->name,"stuntshow")) {
     bank_tex=TEX_ASPHALT;
@@ -837,7 +839,7 @@ static void bank(t3_object *root, const track_desc *t, const theme *th) {
   int nx = (int)((x1 - x0) / 1.0f) + 1;
   for (int part = 0; part < 2; part++) {
     int j0 = part ? FAR_ROW : 0, j1 = part ? NZ : FAR_ROW + 1, nz = j1 - j0;
-    mb b = { 0 };
+    mb b = { .colors = field };
     for (int i = 0; i < nx; i++) {
       float x = x0 + i * 1.0f;
       for (int j = j0; j < j1; j++) {
@@ -846,13 +848,17 @@ static void bank(t3_object *root, const track_desc *t, const theme *th) {
         float yx = bank_y(x + 0.5f, z, bank_kind) - bank_y(x - 0.5f, z, bank_kind);
         float yz = bank_y(x, z + 0.5f, bank_kind) - bank_y(x, z - 0.5f, bank_kind);
         float u = x / 5, v = z / 5;
-        if (canyon) {
-          /* Bend the pebble field across the slope, continuously across
-           * the near/far boundary. Neither axis follows the track. */
-          u = .24f*x + .097f*z + .28f*noise3(.23f*x,.12f*y,.24f*z,701);
-          v = .24f*z - .097f*x + .33f*noise3(.13f*x,.08f*y,.16f*z,809);
+        float shade=1;
+        if (field) {
+          float grain=noise3(.42f*x,.17f*y,.39f*z,701);
+          float mass=noise3(.12f*x,.08f*y,.16f*z,809);
+          u=.31f*x+.097f*z+.25f*mass;
+          v=.31f*z-.097f*x+.21f*grain;
+          /* Open slopes catch the sky. Soil in sheltered folds stays dark. */
+          float bend=bank_y(x+1,z,bank_kind)+bank_y(x-1,z,bank_kind)-2*y;
+          shade=(.37f+.87f*mass+.47f*grain)*(1-.37f*cw_smoothstep(0,.55f,bend));
         }
-        mb_v(&b, (t3_vec3){ x, y, z }, (t3_vec3){ -yx, 1, -yz }, u, v, 1);
+        mb_v(&b, (t3_vec3){ x, y, z }, (t3_vec3){ -yx, 1, -yz }, u, v, shade);
         if (i > 0 && j > j0) {
           int a = (i - 1) * nz + j - j0 - 1, c = i * nz + j - j0 - 1;
           mb_t(&b, a, c + 1, a + 1);
@@ -860,7 +866,8 @@ static void bank(t3_object *root, const track_desc *t, const theme *th) {
         }
       }
     }
-    t3_material *m = mat(bank_tex, pale, 1, 1, canyon ? .26f : bank_tex == TEX_SAND ? .36f : .6f, 1);
+    t3_material *m = mat(bank_tex, pale, 1, 1, field ? .65f : bank_tex == TEX_SAND ? .36f : .6f, 1);
+    m->vertex_colors=field;
     if (part) far_mat(m);
     t3_geometry *g = mb_done(&b);
     add(root, g, m, false);
@@ -2882,6 +2889,7 @@ int view_build_stage(cw_node parent, const track_desc *t, int track_index, int s
     ribbon(root, t, th);
     corkscrews_build(root, t);
     bank(root, t, th);
+    relief(root,t);
     markers(root, t);
     still0 = root->child_count;
     return 1;

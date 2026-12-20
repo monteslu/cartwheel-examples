@@ -3,6 +3,13 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## 0.46.9
+
+- BikeMesa adds continuous terrain behind the riding line on Red Rock
+  Run, Powder Line and Dune Sea. The slopes shade each other, and
+  side lighting brings out the rock shelves, snowdrifts and dunes.
+  Track geometry, rider controls and crash physics are unchanged.
+
 ## 0.46.8
 
 - BikeMesa adds twelve landmarks across three tracks. Red Rock Run has a

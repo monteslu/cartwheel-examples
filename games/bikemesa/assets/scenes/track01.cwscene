@@ -7,9 +7,9 @@ sun = "../Sun"
 time_of_day = 16.6
 latitude = 34
 declination = 12
-north = 75
+north = 133
 sun_energy = 6.8
-sky_energy = 1.6
+sky_energy = 1.24
 mie = 0.38
 sun_disk_intensity = 1.2
 ground_color = color(0.32, 0.17, 0.08, 1)
@@ -30,7 +30,7 @@ ambient_energy = 0.16
 hemi_energy = 0.75
 
 [node name="Fog" parent="." type="HeightFog"]
-density = 0.006
+density = 0.0035
 height_falloff = 0.04
 base_height = -19.0
 use_sky_color = false
@@ -57,7 +57,7 @@ vignette_intensity = 0.14
 vignette_smoothness = 0.6
 grade = true
 lut = "grades/canyon.cube"
-grade_intensity = 0.75
+grade_intensity = 0.52
 
 [node name="Camera" parent="." type="Camera3D"]
 position = vec3(0, 3, 14)

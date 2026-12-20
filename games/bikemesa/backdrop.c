@@ -104,7 +104,7 @@ typedef struct bd_theme {
 } bd_theme;
 static const bd_theme BD[] = {
   { "canyon", GEN_MESAS, 0.06f,
-    { { TEX_DIRT, { 0.98f, 0.74f, 0.56f }, 0.12f }, { TEX_SANDSTONE, { 1, 0.6f, 0.42f }, 0.05f }, { TEX_SANDSTONE, { 0.86f, 0.5f, 0.36f }, 0.08f } },
+    { { TEX_DIRT, { 0.98f, 0.74f, 0.56f }, 0.12f }, { TEX_ROCK, { 1, 0.61f, 0.44f }, 0.094f }, { TEX_SANDSTONE, { 0.86f, 0.5f, 0.36f }, 0.08f } },
     CW_SCATTER_ROCK, { 0.95f, 0.5f, 0.36f }, 0.004f, 1.5f, 5.0f, 1u | 4u,
     -1, { 0 }, 0, 0, 0 },
   { "alpine", GEN_PEAKS, 0.25f,
@@ -156,6 +156,15 @@ static float land(const bd_theme *b, float x, float z, float d, uint32_t seed) {
     float amp = (1 + dd / 260) * (red ? sstep(40, 140, d) : sstep(15, 70, d));
     float talus = 7 * sstep(0.40f + k, 0.49f + k, n), wall = 26 * sstep(0.49f + k, 0.515f + k, n), top = 15 * sstep(0.6f + k, 0.625f + k, n);
     float cap = 1.6f * fbm(x, z, 14, 2, seed + 2) * sstep(0.49f + k, 0.53f + k, n);
+    if (!red) {
+      /* Broad broken benches, with gullies running from the cap into the
+       * talus. Soften the skyline where the 2.5 m grid undersamples it. */
+      float cut = ridged(x, z, 52, 3, seed + 13);
+      float ledge = n - .055f * cut;
+      wall = 15 * sstep(.436f, .53f, ledge) + 9 * sstep(.52f, .56f, ledge);
+      top = 11 * sstep(.56f, .67f, ledge);
+      cap += 5 * fbm(x, z, 23, 3, seed + 24);
+    }
     float h = base + floor_ + amp * (talus + wall + top + cap);
     if (red) h += craters(x, z, 70, 0.5f, 8, 26, seed + 7) * (1 - sstep(0.5f, 0.56f, n));
     return h;

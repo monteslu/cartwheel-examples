@@ -51,6 +51,12 @@ Night Burbs adds three big suburban jumps, oak and elm trees, warm porch lights,
 and a huge glowing Moon using NASA lunar imagery. The BMX and alien cross its
 face in normal play; the Moon stays distant throughout the course.
 
+The [near slopes](games/bikemesa/relief.inc) run along the full length of
+Red Rock Run, Powder Line and Dune Sea. At load time, each point samples
+the horizon in four directions to estimate how much sky reaches it.
+Exposed ridges catch the light and folds in the ground stay darker.
+The game draws the resulting surfaces as meshes on both GL and WebGPU.
+
 A sandstone span rises behind the first descent of Red Rock Run. Look for the balancing rock
 past the wooden loop and the twin openings farther down the canyon.
 Powder Line has leaning ice towers, a glacier cave and a broken icefall.

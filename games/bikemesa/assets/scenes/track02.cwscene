@@ -7,8 +7,8 @@ sun = "../Sun"
 time_of_day = 7.8
 latitude = 46
 declination = 12
-north = 100
-sun_energy = 4.7
+north = 135
+sun_energy = 5.8
 sky_energy = 1.18
 mie = 0.8
 sun_disk_intensity = 1.2
@@ -30,7 +30,7 @@ ambient_energy = 0.095
 hemi_energy = 0.55
 
 [node name="Fog" parent="." type="HeightFog"]
-density = 0.009
+density = 0.0045
 height_falloff = 0.03
 base_height = -30.9
 use_sky_color = false
