@@ -3,6 +3,14 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## 0.46.8
+
+- BikeMesa adds twelve landmarks across three tracks. Red Rock Run has a
+  larger opening span, a balancing rock and twin windows. Powder Line
+  has blue glacier ice, and Dune Sea has wind-carved limestone. The
+  routes, checkpoints and collision shapes are unchanged.
+- Updated the first three launcher screenshots to show the new scenery.
+
 ## 0.46.7
 
 - BikeMesa adds a sandstone arch behind the first downhill stretch of Red Rock Run.

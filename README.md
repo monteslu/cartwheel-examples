@@ -22,10 +22,6 @@ what is what.
 A downhill bike game. A 2D Box2D bicycle and rider ride hand-shaped lines
 through nineteen 3D worlds, from a red rock canyon and a snowy slope to
 Downtown Mesa streets, a haunted town, the Moon and Mars, a big-top circus, a low-gravity candy world and a giant toybox.
-Look through the [sandstone arch](games/bikemesa/art/shot-1.jpg) on Red Rock Run's first descent.
-[The generator](games/bikemesa/canyon-window.inc) cuts a tunnel through a rounded slab
-using signed distance functions, then adds erosion. It turns the zero surface into
-one mesh at track load. The ride and crash simulation use the original terrain.
 Pedal, hop, lean into flips, hold poses in the air and land clean; get it
 wrong and the rider tumbles through a full 3D crash. Up to four players race
 split screen in four lanes, one pad each: two share the screen top and
@@ -54,6 +50,20 @@ Its fork, handlebars, hub pedals and rider articulate during lane changes.
 Night Burbs adds three big suburban jumps, oak and elm trees, warm porch lights,
 and a huge glowing Moon using NASA lunar imagery. The BMX and alien cross its
 face in normal play; the Moon stays distant throughout the course.
+
+A sandstone span rises behind the first descent of Red Rock Run. Look for the balancing rock
+past the wooden loop and the twin openings farther down the canyon.
+Powder Line has leaning ice towers, a glacier cave and a broken icefall.
+On Dune Sea the wind has cut windows through pale limestone.
+
+| Red Rock Run | Powder Line | Dune Sea |
+| --- | --- | --- |
+| ![Sandstone span](games/bikemesa/art/shot-1.jpg) | ![Glacier ice](games/bikemesa/art/shot-2.jpg) | ![Wind-carved limestone](games/bikemesa/art/shot-3.jpg) |
+
+[How the rocks and ice are made](games/bikemesa/ridges.inc) — the game
+combines rounded blocks and cuts openings using signed distance functions.
+Erosion distorts the field. At track load, surface nets turn each formation
+into one mesh. The riding line and crash simulation use the original terrain.
 
 On Candy Comet the chocolate rolls more slowly near the banks. Ride through it to leave a wake and sticky tire marks.
 On Leaf Fall a shallow stream runs across the trail by the cider barn. You can see the lane markings through the water.

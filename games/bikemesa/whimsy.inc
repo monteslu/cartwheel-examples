@@ -711,6 +711,7 @@ static void fantasy_settlement(t3_object *root,const whimsy_parts *p,const track
 }
 
 #include "discoveries.inc"
+#include "ridges.inc"
 #include "mesa.inc"
 #include "city.inc"
 #include "fantasy.inc"
@@ -734,6 +735,7 @@ static void whimsical_props(t3_object *root, const track_desc *t, const theme *t
   };
   t3_material *colors[]={p.red,p.blue,p.gold,p.green,p.pink};
   int kind=th->far_kind==1?1:city?2:0;
+  if(canyon||alpine||desert) ridge_landmarks(root,alpine?RIDGE_ICE:desert?RIDGE_DUNE:RIDGE_RED);
   if(desert)desert_wreck(root,&p,t);
   if(canyon)canyon_discoveries(root,&p,t);
   if(coast)coast_discoveries(root,&p,t);

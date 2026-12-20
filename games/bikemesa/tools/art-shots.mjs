@@ -1,11 +1,12 @@
 // BikeMesa's launcher art and the README's screenshot, rendered by the built carts through romdev.
 //
-//   node games/bikemesa/tools/art-shots.mjs [--out out/bikemesa-art] [--only shots,arch,readme,title,background,cover,icon]
+//   node games/bikemesa/tools/art-shots.mjs [--out out/bikemesa-art] [--only shots,arch,ridges,readme,title,background,cover,icon]
 //                                           [--gl] [--art]
 //
 // shots       1920x1080 play shots with the HUD, one per scene named in art/art.json's labels (the self-playing
 //             build rides each: BIKEMESA_START_TRACK, BIKEMESA_AUTORIDE); --art writes art/shot-1..6.jpg
 // arch        only the Red Rock Run arch (shot 1)
+// ridges      Red Rock Run, Powder Line and Dune Sea (shots 1 to 3)
 // crossings   only the Candy Comet and Leaf Fall fords (shots 5 and 6)
 // readme      the loop on Red Rock Run with the normal gameplay camera; --art writes docs/screenshots/bikemesa.jpg
 // title       1920x1080, the title screen as the game draws it; --art writes art/title.jpg
@@ -58,9 +59,9 @@ const jpg = (from, to, q = 90) => magick(from, '-quality', String(q), to);
 
 // each play shot: its track (art.json's labels, in order) and the frame of the ride it is taken at
 const SHOTS = [
-  { track: 1, frame: +arg('--f1', 461) },    // Red Rock Run, the sandstone window
-  { track: 6, frame: +arg('--f2', 610) },   // Leaf Fall, the boardwalk under autumn trees
-  { track: 5, frame: +arg('--f3', 760) },   // Dune Sea
+  { track: 1, frame: +arg('--f1', 411) },    // Red Rock Run, the sandstone window
+  { track: 2, frame: +arg('--f2', 435) },   // Powder Line, the leaning ice
+  { track: 5, frame: +arg('--f3', 570) },   // Dune Sea
   { track: 14, frame: +arg('--f4', 640) },  // Big Top Tumble, the circus tents
   { track: 15, frame: +arg('--f5', 1008) }, // Candy Comet
   { track: 6, frame: +arg('--f6', 910) }, // Leaf Fall ford
@@ -69,10 +70,10 @@ const RIDE = (track) => ({ BIKEMESA_START_TRACK: track, BIKEMESA_AUTORIDE: 1 });
 
 async function run() {
   for (let i = 0; i < SHOTS.length; i++) {
-    if (!ONLY.includes('shots') && !(i === 0 && ONLY.includes('arch')) && !(i >= 4 && ONLY.includes('crossings'))) continue;
+    if (!ONLY.includes('shots') && !(i === 0 && ONLY.includes('arch')) && !(i < 3 && ONLY.includes('ridges')) && !(i >= 4 && ONLY.includes('crossings'))) continue;
     await load('bikemesa_auto.wasc', RIDE(SHOTS[i].track), [1920, 1080]);
     await shot(SHOTS[i].frame, join(OUT, `shot-${i + 1}.png`));
-    if (WRITE_ART && i >= 4) magick(join(OUT, `shot-${i + 1}.png`), '-sampling-factor', '4:4:4', '-quality', '94', join(ART, `shot-${i + 1}.jpg`));
+    if (WRITE_ART && i !== 3) magick(join(OUT, `shot-${i + 1}.png`), '-sampling-factor', '4:4:4', '-quality', '94', join(ART, `shot-${i + 1}.jpg`));
     else if (WRITE_ART) jpg(join(OUT, `shot-${i + 1}.png`), join(ART, `shot-${i + 1}.jpg`));
   }
   if (ONLY.includes('readme')) {
