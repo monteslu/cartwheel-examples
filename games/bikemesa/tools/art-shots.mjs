@@ -7,6 +7,8 @@
 //             build rides each: BIKEMESA_START_TRACK, BIKEMESA_AUTORIDE); --art writes art/shot-1..6.jpg
 // arch        only the Red Rock Run arch (shot 1)
 // ridges      Red Rock Run, Powder Line and Dune Sea (shots 1 to 3)
+// survey      all tracks in motion. --tracks 1,2,5 selects a subset.
+//             --wide sets the wide camera. --frames 411,435,459 sets the sample frames.
 // crossings   only the Candy Comet and Leaf Fall fords (shots 5 and 6)
 // readme      the loop on Red Rock Run with the normal gameplay camera; --art writes docs/screenshots/bikemesa.jpg
 // title       1920x1080, the title screen as the game draws it; --art writes art/title.jpg
@@ -68,7 +70,33 @@ const SHOTS = [
 ];
 const RIDE = (track) => ({ BIKEMESA_START_TRACK: track, BIKEMESA_AUTORIDE: 1 });
 
+async function survey() {
+  const tracks = arg('--tracks', Array.from({length:19}, (_,i) => i+1).join(',')).split(',').map(Number);
+  const frames = arg('--frames','411,435,459').split(',').map(Number);
+  const wide = process.argv.includes('--wide');
+  const read = async name => {
+    const v = await tool('wasm', {op:'read', name});
+    return Number(v.values ?? v.value);
+  };
+  let failures = 0;
+  for (const track of tracks) {
+    await load('bikemesa_auto.wasc', {...RIDE(track), ...(wide ? {BIKEMESA_CAM_WIDE:1} : {})}, [1920,1080]);
+    let prev = 0;
+    for (const frame of frames) {
+      if (!Number.isInteger(frame) || frame <= prev) throw new Error('Expected increasing positive frame numbers');
+      await shot(frame-prev, join(OUT, String(track).padStart(2,'0')+'-'+frame+'.png'));
+      prev = frame;
+    }
+    const actual = await read('game.track'), missing = await read('cw.three.missing');
+    console.log({track, actual, missing});
+    if (missing) console.log(await tool('wasm',{op:'read',name:'cw.three.missing_states'}));
+    if (actual !== track || missing !== 0) failures++;
+    await bye();
+  }
+  if (failures) throw new Error(failures+' tracks did not load or had missing shaders');
+}
 async function run() {
+  if (ONLY.includes('survey')) return survey();
   for (let i = 0; i < SHOTS.length; i++) {
     if (!ONLY.includes('shots') && !(i === 0 && ONLY.includes('arch')) && !(i < 3 && ONLY.includes('ridges')) && !(i >= 4 && ONLY.includes('crossings'))) continue;
     await load('bikemesa_auto.wasc', RIDE(SHOTS[i].track), [1920, 1080]);

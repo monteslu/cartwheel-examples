@@ -3,8 +3,26 @@
  * Detail falls away toward the distant Terrain3D grid. */
 static void relief(t3_object *root,const track_desc *t) {
   bool ice=!strcmp(t->theme,"alpine"), sand=!strcmp(t->theme,"desert");
-  if(!ice&&!sand&&strcmp(t->theme,"canyon"))return;
-  const uint32_t seed=ice?811:sand?1409:719;
+  const theme *th=theme_for(t->theme);
+  /* Built streets need flat foundations. The road and ground-light passes
+   * cover these maps, including the grandstand and suburban lawns. */
+  if(bank_kind>=2)return;
+  bool canyon=!strcmp(t->theme,"canyon"), moon=!strcmp(t->theme,"moon");
+  bool mars=!strcmp(t->theme,"mars"), crystal=!strcmp(t->theme,"cosmic");
+  bool snow=!strcmp(t->theme,"xmas"), sugar=!strcmp(t->theme,"candy");
+  bool forest=!strcmp(t->theme,"jungle"), fall=!strcmp(t->theme,"autumn");
+  bool ocean=!strcmp(t->theme,"coast"), beach=!strcmp(t->theme,"beach");
+  bool midway=!strcmp(t->theme,"circus"), toy=!strcmp(t->theme,"toybox");
+  const uint32_t seed=ice?811:sand?1409:canyon?719:terrain_seed;
+  /* Offset impact centres, sizes and lip heights independently. Evaluate
+   * adjacent cells too so the signed rim distance stays continuous. */
+  int impacts=(int)(t->length+104)/23+4;
+  float bowls[impacts][3];
+  if(moon||mars)for(int i=0;i<impacts;i++){
+    bowls[i][0]=23*i-75+17*n3h(i,0,1,seed);
+    bowls[i][1]=14+23*n3h(i,0,2,seed);
+    bowls[i][2]=4+8*n3h(i,0,3,seed);
+  }
   enum { N=49 };
   const int nx=(int)(t->length+104)*2+1;
   float *h=malloc(sizeof(float)*nx*N);
@@ -25,6 +43,30 @@ static void relief(t3_object *root,const track_desc *t) {
       height=11*rock+4.2f*fabsf(seam-.5f)+1.5f*tooth+.44f*fine;
     } else if(sand) {
       height=4*mass+1.5f*seam+.43f*tooth+.17f*fine;
+    } else if(moon||mars){
+      float rim=100;
+      int cell=(int)((x+75)/23);
+      for(int k=cell-1;k<=cell+1;k++){
+        float a=u-bowls[k][0],b=d-bowls[k][1];
+        rim=fminf(rim,sqrtf(a*a+b*b)-bowls[k][2]);
+      }
+      float ejecta=1-cw_smoothstep(0,3.8f,fabsf(rim+.58f*tooth));
+      height=(mars?7:3)*rock+1.2f*seam+.55f*fine+3.7f*ejecta;
+      height*=.12f+.88f*cw_smoothstep(-4,0,rim);
+    } else if(crystal){
+      height=1.2f*mass+8*cw_smoothstep(.42f,.71f,rock)+2*seam;
+    } else if(ocean){
+      float ledge=cw_smoothstep(.35f,.66f,rock);
+      height=(t->corkscrew_count?5:10)*ledge+2.6f*seam+.85f*fine;
+    } else if(forest||fall){
+      height=(forest?7:4)*mass+2.8f*seam+tooth+.56f*fine;
+    } else if(snow||sugar||beach){
+      float drift=noise3(.029f*u,0,.123f*v,seed+7);
+      height=(beach?2.6f:snow?4:3)*drift+1.7f*mass+.45f*seam+.19f*tooth;
+    } else if(midway||toy){
+      height=(toy?3:5)*cw_smoothstep(.21f,.85f,mass)+1.4f*seam+.28f*tooth;
+    } else if(!canyon){
+      height=6*rock+3*fabsf(seam-.5f)+tooth+.64f*fine;
     } else {
       /* Broad sediment shelves break off along weathered joints. */
       height=2*rock+1.3f*cw_smoothstep(.32f,.56f,rock)+2.3f*cw_smoothstep(.53f,.78f,rock)
@@ -34,7 +76,10 @@ static void relief(t3_object *root,const track_desc *t) {
     h[i*N+j]=bank_surface_y(x,z,bank_kind)-.32f+height*rise*(1-cw_smoothstep(42,58,d));
   }
   const float tint[3]={ice?1:.98f,ice?1:sand?.79f:.52f,ice?1:sand?.51f:.32f};
-  t3_material *m=mat(ice?TEX_SNOW:sand?TEX_SAND:TEX_ROCK,tint,1,1,ice?.46f:.68f,.92f);
+  int tex=ice||snow||sugar?TEX_SNOW:sand||beach?TEX_SAND:forest||fall?TEX_MOSSROCK:
+          midway||toy?TEX_GRASS:TEX_ROCK;
+  const float *base=ice||sand||canyon?tint:forest||fall||toy?th->tuft:th->far;
+  t3_material *m=mat(tex,base,1,1,ice||snow||sugar?.46f:.68f,.92f);
   m->vertex_colors=true;
   far_mat(m);
   /* Chunks share border samples. Estimate sky exposure in four directions
@@ -66,10 +111,18 @@ static void relief(t3_object *root,const track_desc *t) {
       int id=mb_v(&b,(t3_vec3){x,y,z},(t3_vec3){-dx,1,-dz},
                   .23f*x+.077f*z+.19f*grain,.20f*z-.11f*x+.27f*y+.15f*bed+.16f*face,shade);
       float *rgb=b.col+3*id;
-      if(ice) {
+      if(ice||snow) {
         rgb[0]*=.14f+.95f*top;
         rgb[1]*=.24f+.87f*top;
         rgb[2]*=.37f+.78f*top;
+      } else if(forest||fall||ocean||midway||toy){
+        rgb[0]*=.45f+top*(fall?1.8f:.65f);
+        rgb[1]*=.57f+top*1.05f;
+        rgb[2]*=.81f+.24f*top;
+      } else if(crystal||sugar){
+        rgb[0]*=.47f+1.21f*bed;
+        rgb[1]*=.55f+top*.66f;
+        rgb[2]*=1.62f-.62f*bed;
       } else {
         rgb[0]*=.47f+.65f*top;
         rgb[1]*=.48f+.74f*top;

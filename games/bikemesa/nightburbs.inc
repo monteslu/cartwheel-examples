@@ -77,13 +77,14 @@ static void nightburbs_build(cw_node parent,t3_object *root,const track_desc *t)
   }
   /* Offset rows of detached homes: clapboards, garages, warm divided windows. */
   for(int row=0;row<2;row++)for(float x=-12+row*9;x<t->length+30;x+=17+row*5) {
-    float z=-10-row*15,y=bank_surface_y(x,z,4),h=3.3f+(row?1.1f:0),w=8;
+    float lot=noise3(x*.43f,0,row,terrain_seed);
+    float z=-10-row*15,y=bank_surface_y(x,z,4),h=3.55f+(row?1.1f:0)+lot*1.45f,w=8;
     t3_material *wall=siding[(int)(rnd()*3)];
     prop(root,box,concrete,x,y+.1f,z,9,.35f,6.8f);
     prop(root,box,wall,x,y+h*.5f,z,w,h,5.8f);
     for(int side=-1;side<=1;side+=2){t3_mesh *r=prop(root,box,roof,x,y+h+.72f,z+side*1.6f,9,.18f,3.65f);t3_object_set_rotation(&r->base,side*.43f,0,0);}
     mb gable={0};for(int side=-1;side<=1;side+=2){int v=mb_v(&gable,(t3_vec3){x+side*4,y+h,z-2.9f},(t3_vec3){side,0,0},0,0,1);mb_v(&gable,(t3_vec3){x+side*4,y+h,z+2.9f},(t3_vec3){side,0,0},1,0,1);mb_v(&gable,(t3_vec3){x+side*4,y+h+1.4f,z},(t3_vec3){side,0,0},.5f,1,1);if(side>0)mb_t(&gable,v,v+2,v+1);else mb_t(&gable,v,v+1,v+2);}t3_geometry *gg=mb_done(&gable);add(root,gg,wall,true);t3_release(gg);
-    prop(root,box,wall,x-2.5f,y+h+1.1f,z-1.0f,.7f,1.8f,.8f);
+    prop(root,box,wall,x+(lot>.5f?2.5f:-2.5f),y+h+1.1f,z-1.0f,.7f,1.8f,.8f);
     for(int k=0;k<10;k++)prop(root,box,trim,x,y+.2f+k*(h-.2f)/10,z+2.915f,w,.025f,.025f);
     prop(root,box,dark,x+1.9f,y+1.18f,z+2.94f,2.8f,2.3f,.08f);
     for(int k=0;k<6;k++)prop(root,box,trim,x+1.9f,y+.25f+k*.37f,z+3,2.65f,.035f,.03f);
@@ -109,7 +110,7 @@ static void nightburbs_build(cw_node parent,t3_object *root,const track_desc *t)
     float y=track_height_at(x,NULL);prop(root,cyl,metal,x,y+2.5f,-3.7f,.065f,5,.065f);
     liberty_beam(root,cyl,metal,(t3_vec3){x,y+4.8f,-3.7f},(t3_vec3){x,y+5,-2.7f},.06f);
     prop(root,box,metal,x,y+4.97f,-2.65f,.65f,.15f,.43f);prop(root,box,warm,x,y+4.88f,-2.65f,.5f,.03f,.32f);
-    if(x==10||x==170||x==234) {cw_node n=cw_node_new("OmniLight3D","PorchPool");cw_node_add_child(parent,n);cw_node3d_set_position(n,(t3_vec3){x,y+3.8f,-2.8f});cw_node_set(n,"color",cw_val_color(1,.64f,.27f,1));cw_node_set(n,"energy",cw_val_float(3));cw_node_set(n,"range",cw_val_float(8));}
+    if(x==10||x==170||x==234) {cw_node n=cw_node_new("OmniLight3D","PorchPool");cw_node_add_child(parent,n);cw_node3d_set_position(n,(t3_vec3){x,y+3.8f,-2.8f});cw_node_set(n,"color",cw_val_color(1,.64f,.27f,1));cw_node_set(n,"energy",cw_val_float(6));cw_node_set(n,"range",cw_val_float(10));}
   }
   for(int i=0;i<42;i++){float x=-15+i*10.4f,z=i%2?-17:-6.0f;if(x>56&&x<110)continue;burbs_tree(root,foliage,cyl,bark,leaves,x,z,i%3!=0);}
   /* Distant smaller neighborhoods and trees create layered silhouettes. */

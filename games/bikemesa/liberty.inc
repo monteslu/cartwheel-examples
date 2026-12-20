@@ -129,10 +129,15 @@ static void stuntshow_build(cw_node parent,t3_object *root,const track_desc *t) 
         stunt_part(root,box,c,xx,yy+.32f,zz,.70f,.12f,.70f);
         stunt_part(root,box,c,xx,yy+.64f,zz-.32f,.70f,.62f,.10f);
         /* Restrained crowd silhouettes; enough empty seats to retain the stadium pattern. */
-        if((seat*7+row*11+section)%7<2) {
-          t3_material *shirt=(seat+row)%3?navy:red,*sk=skin[(seat+row+section)%3];
+        float fan=n3h(seat,row,section,terrain_seed);
+        if(fan<.285f) {
+          float kit=n3h(row,section,seat,terrain_seed+1);
+          t3_material *shirt=kit<.3f?navy:kit<.66f?red:kit<.88f?white:yellow;
+          t3_material *sk=skin[(int)(fan*10)];
+          xx+=.17f*(kit-.5f);
+          float head=1.13f+.21f*n3h(section,row,seat,terrain_seed+2);
           stunt_part(root,person,shirt,xx,yy+.78f,zz+.03f,.23f,.34f,.15f);
-          stunt_part(root,person,sk,xx,yy+1.25f,zz+.03f,.15f,.19f,.15f);
+          stunt_part(root,person,sk,xx,yy+head,zz+.03f,.15f,.19f,.15f);
           for(int side=-1;side<=1;side+=2) {
             stunt_part(root,person,shirt,xx+side*.25f,yy+.80f,zz+.06f,.075f,.25f,.08f);
             stunt_part(root,person,sk,xx+side*.25f,yy+.56f,zz+.18f,.065f,.08f,.18f);

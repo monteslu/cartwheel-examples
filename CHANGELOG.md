@@ -3,6 +3,18 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## 0.46.10
+
+- BikeMesa updates all 19 courses with new lighting, road wear, shaded
+  shoulders and contact shadows. Sixteen courses have sculpted slopes.
+  Moon Base and Red Planet gain crater fields, Downtown gains a more
+  detailed skyline, and Night Burbs gets varied rooflines and street lighting.
+- Fixed repeating rows of spectators in Liberty Leap. Grass now grows in
+  irregular patches along the verges. Bike handling and collision surfaces
+  are unchanged.
+- Added a [course gallery](docs/bikemesa/README.md) and a romdev capture
+  check that verifies the course number and shader availability on each map.
+
 ## 0.46.9
 
 - BikeMesa adds continuous terrain behind the riding line on Red Rock

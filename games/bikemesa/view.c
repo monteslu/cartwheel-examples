@@ -444,6 +444,9 @@ static float noise3(float x, float y, float z, uint32_t seed);
  * back the soil, then let broken stone shelves catch the light again.
  * Constructed courses get a straight fascia with a recessed joint. */
 enum { FACE_ROWS = 6 };
+static t3_geometry *ground_mesh[4];
+static uint32_t terrain_seed;
+
 static void roadside(mb *face, const theme *th, float x, float rim, float bottom, float end_dist, bool first) {
   bool built = th->face_tex == TEX_CONCRETE || th->face_tex == TEX_METAL || th->face_tex == TEX_WOOD;
   float fade = cw_smoothstep(0, 1, end_dist);
@@ -456,6 +459,11 @@ static void roadside(mb *face, const theme *th, float x, float rim, float bottom
     float z = TRACK_HALF_W + 1.5f * depth[r] / (rim - bottom) + fade * offset[r];
     float y = rim - depth[r];
     int v = mb_v(face, (t3_vec3){ x, y, z }, (t3_vec3){ 0, 0, 1 }, x / 5, y / 5, 1);
+    float stain=noise3(.32f*x,.62f*y,.27f*z,terrain_seed+3);
+    float layer=noise3(.07f*x,.96f*y+stain*.45f,0,terrain_seed+4);
+    float shade=(.26f+.88f*stain+.71f*layer)*(r==1?.45f:r==2?.68f:r==5?.43f:1);
+    for(int ch=0;ch<3;ch++)face->col[3*v+ch]=shade;
+    if(!built){face->uv[2*v]+=.26f*stain;face->uv[2*v+1]+=.17f*layer;}
     if (r && !first) {
       mb_t(face, v - FACE_ROWS - 1, v - FACE_ROWS, v);
       mb_t(face, v - FACE_ROWS - 1, v, v - 1);
@@ -464,7 +472,7 @@ static void roadside(mb *face, const theme *th, float x, float rim, float bottom
 }
 
 static void ribbon(t3_object *root, const track_desc *t, const theme *th) {
-  mb top = { 0 }, face = { 0 };
+  mb top = { .colors=true }, face = { .colors=true };
   float bottom = t->min_y - 60;
   const float W = TRACK_HALF_W, LIP = 0.18f;
   for (int i = 0; i < t->piece_count; i++) {
@@ -477,7 +485,9 @@ static void ribbon(t3_object *root, const track_desc *t, const theme *th) {
       float tx = p[c * 2] - p[a * 2], ty = p[c * 2 + 1] - p[a * 2 + 1];
       float tl = sqrtf(tx * tx + ty * ty);
       t3_vec3 n = { -ty / tl, tx / tl, 0 };
-      float u = x / 4;
+      float u = x / 4 + .27f*noise3(x*.13f,y*.08f,0,terrain_seed);
+      float wear=noise3(x*.34f,y*.21f,0,terrain_seed+1);
+      float sun=noise3(x*.077f,y*.13f,0,terrain_seed+2);
       /* The axial ribbon replaces the ordinary top; the cliff face still
        * supports it visually and catches a rider who falls in the crash world. */
       if (!in_corkscrew(t, x)) {
@@ -487,6 +497,14 @@ static void ribbon(t3_object *root, const track_desc *t, const theme *th) {
         mb_v(&top, (t3_vec3){ x, y, W - LIP }, n, u, 1 - LIP / (2 * W), 1);
         mb_v(&top, (t3_vec3){ x, y - LIP * 0.4f, W - LIP * 0.2f }, (t3_vec3){ n.x, n.y * 0.6f, 0.7f }, u, .99f, 1);
         mb_v(&top, (t3_vec3){ x, y - LIP, W }, (t3_vec3){ 0, 0, 1 }, u, 1, 1);
+        /* Compact riding line, broken shoulder and dark undercut. */
+        for(int r=0;r<5;r++){
+          float value=.62f+.43f*sun+.39f*wear;
+          if(r==0||r==4)value*=.38f+.45f*wear;
+          else if(r==3)value*=1.24f;
+          else value*=1.13f;
+          for(int ch=0;ch<3;ch++)top.col[(here+r)*3+ch]=value;
+        }
         if (last_top >= 0) for (int r = 0; r < 4; r++) {
           mb_t(&top, last_top + r, last_top + r + 1, here + r + 1);
           mb_t(&top, last_top + r, here + r + 1, here + r);
@@ -521,8 +539,9 @@ static void ribbon(t3_object *root, const track_desc *t, const theme *th) {
   tex_trail(mt, th->top_tex);
   float face_scale = !strcmp(th->name, "nightburbs") ? .08f : th->face_tex == TEX_SANDSTONE ? .46f : .95f;
   t3_material *mf = mat(th->face_tex, th->face, 1, 1, face_scale, .95f);
-  /* the surface tiles every 4 m along and once across */
+  mt->vertex_colors=mf->vertex_colors=true;
   t3_geometry *gt = mb_done(&top), *gf = mb_done(&face);
+  ground_mesh[0]=gt;ground_mesh[1]=gf;
   t3_geometry_compute_vertex_normals(gf);
   add(root, gt, mt, true);
   add(root, gf, mf, true);
@@ -809,6 +828,7 @@ static float bank_surface_y(float x,float z,int kind) {
   float c=bank_y(x0,z1,kind),e=bank_y(x0+1,z1,kind);
   return u>=v?a+(b-a)*u+(e-b)*v:a+(e-c)*u+(c-a)*v;
 }
+static float n3h(int x,int y,int z,uint32_t seed);
 #include "relief.inc"
 static void bank(t3_object *root, const track_desc *t, const theme *th) {
   /* rows 0..FAR_ROW the track's back edge, FAR_ROW.. (a metre back and on,
@@ -816,8 +836,6 @@ static void bank(t3_object *root, const track_desc *t, const theme *th) {
   enum { NZ = (int)CW_ARRAY_LEN(BANK_ZS), FAR_ROW = 2 };
   /* the bank: the riding surface's ground, paler (dust and sun) */
   float pale[3] = { th->top[0] * 1.08f, th->top[1] * 1.06f, th->top[2] * 1.02f };
-  bool canyon = !strcmp(th->name, "canyon");
-  bool field = canyon || !strcmp(th->name,"alpine") || !strcmp(th->name,"desert");
   int bank_tex = th->top_tex;
   if (!strcmp(th->name,"neon") || !strcmp(th->name,"stuntshow")) {
     bank_tex=TEX_ASPHALT;
@@ -839,7 +857,7 @@ static void bank(t3_object *root, const track_desc *t, const theme *th) {
   int nx = (int)((x1 - x0) / 1.0f) + 1;
   for (int part = 0; part < 2; part++) {
     int j0 = part ? FAR_ROW : 0, j1 = part ? NZ : FAR_ROW + 1, nz = j1 - j0;
-    mb b = { .colors = field };
+    mb b = { .colors = true };
     for (int i = 0; i < nx; i++) {
       float x = x0 + i * 1.0f;
       for (int j = j0; j < j1; j++) {
@@ -849,9 +867,9 @@ static void bank(t3_object *root, const track_desc *t, const theme *th) {
         float yz = bank_y(x, z + 0.5f, bank_kind) - bank_y(x, z - 0.5f, bank_kind);
         float u = x / 5, v = z / 5;
         float shade=1;
-        if (field) {
-          float grain=noise3(.42f*x,.17f*y,.39f*z,701);
-          float mass=noise3(.12f*x,.08f*y,.16f*z,809);
+        {
+          float grain=noise3(.42f*x,.17f*y,.39f*z,terrain_seed+5);
+          float mass=noise3(.12f*x,.08f*y,.16f*z,terrain_seed+6);
           u=.31f*x+.097f*z+.25f*mass;
           v=.31f*z-.097f*x+.21f*grain;
           /* Open slopes catch the sky. Soil in sheltered folds stays dark. */
@@ -866,10 +884,11 @@ static void bank(t3_object *root, const track_desc *t, const theme *th) {
         }
       }
     }
-    t3_material *m = mat(bank_tex, pale, 1, 1, field ? .65f : bank_tex == TEX_SAND ? .36f : .6f, 1);
-    m->vertex_colors=field;
+    t3_material *m = mat(bank_tex, pale, 1, 1, bank_tex == TEX_SAND ? .36f : .6f, 1);
+    m->vertex_colors=true;
     if (part) far_mat(m);
     t3_geometry *g = mb_done(&b);
+    ground_mesh[2+part]=g;
     add(root, g, m, false);
     t3_release(g);
     t3_release(m);
@@ -1178,6 +1197,9 @@ static void fill(t3_object *root, const track_desc *t, const theme *th) {
     if (z < -TRACK_HALF_W - 0.3f) y = bank_y(x, z, th->far_kind == 1 ? 1 : !strcmp(th->name, "neon") ? 2 : 0);
     float s = 0.7f + rnd() * 0.8f, yaw = rnd() * 6.2831853f, sy = 0.8f + rnd() * 0.6f, g = rnd();
     (void)rnd(); /* (each tuft's own flex for the old CPU wind: drawn still, so the placements after it stay as they were) */
+    float patch=noise3(.21f*x,.12f*y,.68f*z,terrain_seed+8);
+    s*=.14f+.86f*cw_smoothstep(.21f,.72f,patch);
+    sy*=.63f+.37f*noise3(.93f*x,0,z,terrain_seed+9);
     tuft_at[n_tufts] = (sway){ x, y - 0.02f, z, yaw, s, s * sy };
     tuft_at[n_tufts].c = cw_cos(yaw);
     tuft_at[n_tufts].sn = cw_sin(yaw);
@@ -1459,16 +1481,16 @@ static t3_texture *window_tex(void) {
 static t3_geometry *forest_leaf_cluster(void) {
   mb b={0};
   static const float outline[6][2]={{0,-.35f},{-.35f,-.13f},{-.29f,.16f},{0,.42f},{.29f,.16f},{.35f,-.13f}};
-  for(int i=0;i<10;i++) {
-    float a=i*2.39996323f,h=.1f+.63f*((i*7)%13)/13.0f;
+  for(int i=0;i<20;i++) {
+    float a=i*2.39996323f,h=-.24f+.94f*n3h(i,0,0,terrain_seed);
     float r=.32f+.45f*((i*11)%17)/17.0f;
-    float cx=cw_cos(a)*r,cz=cw_sin(a)*r,sz=.38f+.13f*(i%3);
+    float cx=cw_cos(a)*r,cz=cw_sin(a)*r,sz=.33f+.25f*n3h(i,1,0,terrain_seed);
     float side=cw_cos(a*.7f),depth=cw_sin(a*.7f);
     t3_vec3 n={-depth,.24f,side};
     int center=mb_v(&b,(t3_vec3){cx,h+.03f,cz},n,.5f,.5f,1);
     for(int v=0;v<6;v++) {
-      float w=outline[v][0],up=outline[v][1];
-      mb_v(&b,(t3_vec3){cx+side*w*sz*2,h+up,cz+depth*w*sz*2},n,.5f+w,.5f+up,1);
+      float w=outline[v][0],up=outline[v][1]*.73f;
+      mb_v(&b,(t3_vec3){cx+side*w*sz*2-depth*up,h+up*.58f,cz+depth*w*sz*2+side*up},n,.5f+w,.5f+up,1);
     }
     for(int v=0;v<6;v++) {
       mb_t(&b,center,center+1+v,center+1+(v+1)%6);
@@ -1719,6 +1741,21 @@ static void props(t3_object *root, const track_desc *t, const theme *th) {
       t3_mesh *m = add(root, box, tower, false);
       m->base.position = (t3_vec3){ x, base + h * 0.5f, z };
       m->base.scale = (t3_vec3){ w, h, d };
+      /* Recessed roof decks and vertical fins pick out the skyline. */
+      float setback=n3h(i,0,0,terrain_seed);
+      t3_mesh *cap=add(root,box,tower,false);
+      cap->base.position=(t3_vec3){x,base+h,z};
+      cap->base.scale=(t3_vec3){w*.67f,1+4*setback,d*.63f};
+      if(setback>.45f){
+        t3_mesh *band=add(root,box,pane[i%2],false);
+        band->base.position=(t3_vec3){x,base+h-.25f,z+d*.5f+.03f};
+        band->base.scale=(t3_vec3){w,.09f,.09f};
+      }
+      for(int side=-1;side<=1;side+=2){
+        t3_mesh *fin=add(root,box,tower,false);
+        fin->base.position=(t3_vec3){x+side*w*.47f,base+h*.5f,z+d*.5f};
+        fin->base.scale=(t3_vec3){.25f,h,.6f};
+      }
       int cols = (int)(w / 1.4f), rows = (int)(h / 2.2f);
       for (int r = 1; r < rows; r++)
         for (int c = 0; c < cols; c++) {
@@ -1726,7 +1763,7 @@ static void props(t3_object *root, const track_desc *t, const theme *th) {
           int warm = rnd() < 0.7f;
           t3_mesh *wp = add(root, box, pane[warm ? 0 : 1], false);
           wp->base.position = (t3_vec3){ x - w * 0.5f + (c + 0.5f) * w / cols, base + r * 2.2f, z + d * 0.5f + 0.03f };
-          wp->base.scale = (t3_vec3){ w / cols * 0.55f, 0.9f, 0.04f };
+          wp->base.scale = (t3_vec3){ w / cols * (.44f+.36f*setback), .67f+.57f*setback, 0.04f };
         }
     }
     t3_release(box);
@@ -1768,6 +1805,11 @@ static void props(t3_object *root, const track_desc *t, const theme *th) {
 
 /* a house: walls, a pitched roof, glowing windows; lean tilts it (a crooked
  * haunted house) */
+static void cabin_part(t3_object *g,t3_geometry *box,t3_material *m,t3_vec3 p,t3_vec3 size){
+  t3_mesh *piece=add(g,box,m,false);
+  piece->base.position=p;
+  piece->base.scale=size;
+}
 static void house(t3_object *root, t3_geometry *box, t3_geometry *roofg, t3_material *wall, t3_material *roof, t3_material *win,
                   float x, float y, float z, float w, float h, float lean) {
   t3_object *g = t3_group_new();
@@ -1782,7 +1824,18 @@ static void house(t3_object *root, t3_geometry *box, t3_geometry *roofg, t3_mate
   r->base.position = (t3_vec3){ 0, h + w * 0.3f, 0 };
   r->base.scale = (t3_vec3){ w * 0.78f, w * 0.6f, w * 0.62f };
   t3_object_set_rotation(&r->base, 0, 0.7853982f, 0);
+  float front=w*.41f;
+  float style=noise3(x*.63f,0,z*.72f,terrain_seed);
+  cabin_part(g,box,roof,(t3_vec3){0,h,front},(t3_vec3){w*1.12f,.15f,.32f});
+  cabin_part(g,box,wall,(t3_vec3){w*(style>.5f?.25f:-.25f),h+w*.36f,0},(t3_vec3){.43f,w*.57f,.46f});
+  cabin_part(g,box,roof,(t3_vec3){0,h*.29f,front},(t3_vec3){w*.19f,h*.58f,.14f});
+  if(style>.35f)
+    cabin_part(g,box,win,(t3_vec3){0,h*.82f,front},(t3_vec3){w*.14f,.2f,.08f});
   for (int k = 0; k < 2; k++) {
+    float wx=(k?.22f:-.22f)*w;
+    cabin_part(g,box,roof,(t3_vec3){wx,h*.55f,front+.05f},(t3_vec3){.055f,h*.24f,.06f});
+    cabin_part(g,box,roof,(t3_vec3){wx,h*.55f,front+.05f},(t3_vec3){w*.19f,.065f,.06f});
+    cabin_part(g,box,roof,(t3_vec3){wx,h*.43f,front+.05f},(t3_vec3){w*.22f,.08f,.19f});
     t3_mesh *wd = add(g, box, win, false);
     wd->base.position = (t3_vec3){ (k ? 0.22f : -0.22f) * w, h * 0.55f, w * 0.41f };
     wd->base.scale = (t3_vec3){ w * 0.18f, h * 0.22f, 0.05f };
@@ -2712,6 +2765,7 @@ static bool still_ok(t3_object *o) {
     if (whimsy_motion_list[i].object == &m->base) return false;
   return true;
 }
+#include "ground-light.inc"
 static void merge_still(t3_object *root, int a, int b, bool city) {
   typedef struct { t3_material *m; unsigned mask; bool cast, recv; int chunk, depth, n, first; } run;
   int nc = b - a;
@@ -2885,6 +2939,7 @@ int view_build_stage(cw_node parent, const track_desc *t, int track_index, int s
     S = (uint32_t)(track_index + 1) * 2654435761u + 11;
     bank_kind = !strcmp(th->name,"nightburbs") ? 4 : !strcmp(th->name, "stuntshow") ? 3 : th->far_kind == 1 ? 1 : !strcmp(th->name, "neon") ? 2 : 0;
     root = t3_group_new();
+    terrain_seed=S;
     ground_build(t);
     ribbon(root, t, th);
     corkscrews_build(root, t);
@@ -2926,6 +2981,7 @@ int view_build_stage(cw_node parent, const track_desc *t, int track_index, int s
     return 7;
   }
   if (stage == 7) {
+    ground_light(root,still0,t);
     merge_still(root, still0, root->child_count, !strcmp(th->name, "neon"));
     return 8;
   }

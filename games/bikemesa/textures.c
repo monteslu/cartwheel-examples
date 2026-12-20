@@ -235,11 +235,15 @@ static void g_leaves(float u, float v, texel *t) {
 }
 
 static void g_sand(float u, float v, texel *t) {
-  float ripple = cw_sin((v * 14 + fbm(u, v, 3, 3, 101) * 3) * 6.2831853f) * 0.5f + 0.5f;
+  /* Wind-scoured patches break up the crests. No evenly spaced comb
+   * extending all the way across an exposed dune. */
+  float drift = fbm(u, v, 3, 4, 101);
+  float crest = cw_sin((v * 9 + u * 2 + drift * 4) * 6.2831853f);
+  float ripple = .5f + .33f * crest * smooth(clamp01((drift-.35f)*3));
   float n = fbm(u, v, 8, 4, 102), grain = h01((int)(u * N), (int)(v * N), 103);
   float k = 0.85f + 0.1f * n + 0.05f * (grain - 0.5f);
   rgb(t, k * 0.98f, k * 0.86f, k * 0.66f);
-  t->h = ripple * 0.5f + 0.2f * n;
+  t->h = ripple * .27f + .42f * n + .065f * grain;
   t->rough = 0.92f;
   t->ao = 0.8f + 0.2f * ripple;
 }

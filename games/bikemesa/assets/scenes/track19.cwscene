@@ -7,7 +7,7 @@ sun = ""
 time_of_day = 23.5
 latitude = 35
 declination = 12
-north = 70
+north = 60
 sun_energy = 0
 sky_energy = 0.12
 mie = 0.1
@@ -29,8 +29,8 @@ shadow_normal_bias = 0.02
 
 [node name="Env" parent="." type="WorldEnvironment"]
 ambient_color = color(0.38, 0.53, 0.85, 1)
-ambient_energy = 0.18
-hemi_energy = 1.05
+ambient_energy = 0.21
+hemi_energy = 1.14
 
 [node name="Fog" parent="." type="HeightFog"]
 density = 0.007
@@ -46,14 +46,14 @@ sky_distance = 500
 
 [node name="Post" parent="." type="PostProcess"]
 tonemap = AGX
-exposure = 1.25
+exposure = 1.52
 bloom = true
-bloom_intensity = 0.1
+bloom_intensity = 0.19
 bloom_threshold = 1
 bloom_knee = 0.6
 ssao = true
-ssao_radius = 0.8
-ssao_intensity = 1
+ssao_radius = 1.15
+ssao_intensity = 1.42
 aa = SMAA
 vignette = true
 vignette_intensity = 0.25
