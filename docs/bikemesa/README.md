@@ -26,15 +26,30 @@ Each image links to a 1920 × 1080 gameplay capture. The camera, rider and HUD c
 
 ## Rendering
 
+The [mountain terrain](../../games/bikemesa/backdrop.c) on Red Rock Run,
+Powder Line, Moon Base and Red Planet keeps texture coordinates continuous
+across cells. A broad noise field varies the exposed stone and clusters
+loose rocks. Randomly rotating each cell used to leave square seams.
+
+[Roadside rocks](../../games/bikemesa/view.c) start from an icosphere.
+Oblique cuts, sloping caps and surface noise shape seven variants of each
+outcrop, shard, slab and boulder. The crash system measures each rock
+from its new mesh. This affects Red Rock Run, Powder Line, Enchanted Forest,
+Dune Sea, Storm Cliffs, Star Road, Scary Town, Christmas Town, Moon Base,
+Pier Pressure, Red Planet and Helix Harbor.
+
 At load time, [ground-light.inc](../../games/bikemesa/ground-light.inc) groups road, cut face and bank vertices by metre of track. Each nearby static mesh contributes a rounded-box signed distance based on its transformed bounds. The nearest surfaces darken the ground. Emissive materials add colored light. The bake keeps the strongest contribution per channel so adjacent parts of a single lamp cannot stack to white.
 
 [relief.inc](../../games/bikemesa/relief.inc) shapes and shades the slopes behind the course. On Moon Base and Red Planet, the signed distance to each crater rim drives its lip and floor. Downtown, Liberty Leap and Night Burbs keep flat foundations for buildings. All courses use vertex colors and conventional meshes on GL and WebGPU. These fields are evaluated during course construction. The physics surface and gameplay random stream remain separate.
+
+[Inspect the mountains before the first hill](red-rock-start.jpg) at full resolution.
 
 ## Reproduce the captures
 
 Build the autoplay cart with `scripts/build.sh bikemesa_auto`. With romdev available, run the following from the repository root.
 
 ```sh
+node games/bikemesa/tools/art-shots.mjs --only survey --tracks 1 --frames 180,260,340 --out out/gate/start
 node games/bikemesa/tools/art-shots.mjs --only survey --out out/gate/play
 node games/bikemesa/tools/art-shots.mjs --only survey --gl --wide --frames 690 --out out/gate/wide
 ```

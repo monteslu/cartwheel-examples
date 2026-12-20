@@ -3,6 +3,14 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## 0.46.11
+
+- BikeMesa removes the checkerboard on the mountains near the start of
+  Red Rock Run. Powder Line, Moon Base and Red Planet use the same fix.
+- Rebuilt the roadside rocks on twelve courses with sloping faces,
+  undercut edges and weathered stone. Crash collisions follow each new
+  rock. The riding line, checkpoints and bike handling are unchanged.
+
 ## 0.46.10
 
 - Rebuilt trees on nine BikeMesa courses with layered foliage, snow-tipped

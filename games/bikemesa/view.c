@@ -1002,11 +1002,11 @@ static void sway_shown(const t3_frustum *f, int nf) {
 
 /* ── rocks: irregular faceted shapes, never smooth domes ──────────────
  * An icosphere displaced by a deterministic 3D value noise, then shaped:
- * blocks (pushed toward a cube), slabs (flattened), shards (tall), boulders
+ * outcrops (split faces), slabs (flattened), shards (tall), boulders
  * (lumpy). Flat shaded, so the facets' sharp edges catch the light. Each
  * theme has its stone (sandstone strata, granite, basalt, mossy rock,
  * concrete rubble) and three tints for variety. */
-enum { ROCK_BLOCK, ROCK_SLAB, ROCK_SHARD, ROCK_BOULDER, ROCK_KINDS, ROCK_VARIANTS = 3 };
+enum { ROCK_OUTCROP, ROCK_SLAB, ROCK_SHARD, ROCK_BOULDER, ROCK_KINDS, ROCK_VARIANTS = 7 };
 static float n3h(int x, int y, int z, uint32_t seed) {
   uint32_t h = sh((uint32_t)x * 73856093u ^ (uint32_t)y * 19349663u ^ (uint32_t)z * 83492791u ^ seed);
   return (float)(h & 0xffffff) / 16777216.0f;
@@ -1022,16 +1022,25 @@ static float noise3(float x, float y, float z, uint32_t seed) {
   return e + (f - e) * fz;
 }
 static t3_geometry *rock_geo(int kind, uint32_t seed) {
-  t3_geometry *g = t3_icosahedron_geometry_new(1, kind == ROCK_BOULDER ? 3 : 2);
+  t3_geometry *g = t3_icosahedron_geometry_new(1, kind == ROCK_SHARD ? 2 : 3);
   t3_attribute *pa = g->attributes[T3_ATTR_POSITION];
   float *p = pa->array;
   for (int i = 0; i < pa->count; i++) {
     float x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2];
-    if (kind == ROCK_BLOCK || kind == ROCK_SLAB) { /* toward a cube: flat faces */
-      float m = fmaxf(fabsf(x), fmaxf(fabsf(y), fabsf(z)));
-      x = x * 0.35f + x / m * 0.65f * 0.75f, y = y * 0.35f + y / m * 0.65f * 0.75f, z = z * 0.35f + z / m * 0.65f * 0.75f;
+    /* Break the crown along oblique bedding planes. Evaluate in the
+     * original direction so adjacent triangles meet even at the UV seam. */
+    float rise = n3h(2, 7, 9, seed) - 0.5f;
+    float lean = n3h(3, 4, 5, seed) - 0.5f;
+    float shelf = y + rise * 0.46f * x - lean * 0.33f * z;
+    float cut = fmaxf(0, x * 0.72f + y * 0.53f + z * 0.45f - 0.58f);
+    float d = 1 + 0.47f * (noise3(x * 1.4f, y * 1.7f, z * 1.4f, seed) - 0.5f)
+                + 0.19f * (noise3(x * 3, shelf * 5, z * 3, seed + 7) - 0.5f) - 0.52f * cut;
+    if (kind == ROCK_OUTCROP || kind == ROCK_SLAB) {
+      float lip = fmaxf(shelf - 0.57f - 0.31f * lean, 0);
+      y -= lip * 0.64f;
+      x = x * (1 - 0.19f * y) + lean * y * 0.49f;
+      z = z * (0.89f - 0.15f * y) - rise * y * 0.5f;
     }
-    float d = 1 + 0.3f * (noise3(x * 1.6f, y * 1.6f, z * 1.6f, seed) - 0.5f) + 0.14f * (noise3(x * 4, y * 4, z * 4, seed + 7) - 0.5f);
     x *= d, y *= d, z *= d;
     if (kind == ROCK_SLAB) y *= 0.38f, x *= 1.2f;
     if (kind == ROCK_SHARD) y *= 2.1f, x *= 0.55f, z *= 0.6f, x += y * 0.12f;
@@ -1107,7 +1116,10 @@ static void rocks(t3_object *root, const track_desc *t, const theme *th) {
     float tint = 0.82f + 0.12f * i;
     float c[3] = { th->face[0] * tint * (1.02f - 0.02f * i), th->face[1] * tint, th->face[2] * tint * (0.98f + 0.03f * i) };
     if (tex == TEX_BASALT && strcmp(th->name, "moon")) c[0] = c[0] * 0.8f + 0.12f, c[1] *= 0.75f, c[2] *= 0.7f;
-    mt[i] = mat(tex, c, 1.5f, 1.5f, 1.6f, 0.9f);
+    if (tex == TEX_SANDSTONE) {
+      c[0] *= 0.84f; c[1] *= 0.78f; c[2] *= 0.72f;
+    }
+    mt[i] = mat(tex, c, 1.0f, 0.68f + 0.29f * i, tex == TEX_SANDSTONE ? 0.48f : 1.25f, 0.9f);
   }
   int kindw = th->far_kind == 1 ? 1 : !strcmp(th->name, "neon") ? 2 : 0;
   /* a few hero rocks, many medium, lots of small near the edge */
@@ -1127,7 +1139,7 @@ static void rocks(t3_object *root, const track_desc *t, const theme *th) {
     /* Clear the listening station footprint, including the solar wings. */
     if(!strcmp(th->name,"moon")&&fabsf(x-t->finish_x*.84f)<8+s&&fabsf(z+9)<5+s)continue;
     int kind = (int)(rnd() * ROCK_KINDS) % ROCK_KINDS, var = (int)(rnd() * ROCK_VARIANTS) % ROCK_VARIANTS;
-    if (tex == TEX_SANDSTONE && kind == ROCK_SHARD && pick < 0.45f) kind = ROCK_BLOCK; /* sandstone breaks in blocks */
+    if (tex == TEX_SANDSTONE && kind == ROCK_SHARD && pick < 0.45f) kind = ROCK_OUTCROP; /* sandstone breaks in layers */
     float ax = 0.8f + rnd() * 0.5f, az = 0.7f + rnd() * 0.5f, ry = rnd() * 6.2831853f, tilt = (rnd() - 0.5f) * 0.5f, tilt2 = (rnd() - 0.5f) * 0.4f;
     int tint = (int)(rnd() * 3) % 3;
     if (!strcmp(th->name, "xmas") && x > t->finish_x*.5f-3-s && x < t->finish_x*.5f+8+s && fabsf(z+4.5f)<2+s) continue;
@@ -1143,11 +1155,11 @@ static void rocks(t3_object *root, const track_desc *t, const theme *th) {
       for (int c = 0; c < 4; c++) {
         float cx = x + (rnd() - 0.5f) * s * 2.4f, cz = z + (rnd() - 0.5f) * s * 1.6f, cs = s * (0.12f + rnd() * 0.15f), cr = rnd() * 6;
         int cv = (int)(rnd() * ROCK_VARIANTS) % ROCK_VARIANTS;
-        t3_mesh *chip = add(root, geo[ROCK_BLOCK][cv], mt[tint], false);
+        t3_mesh *chip = add(root, geo[ROCK_OUTCROP][cv], mt[tint], false);
         chip->base.position = (t3_vec3){ cx, bank_y(cx, cz, kindw) + cs * 0.2f, cz };
         chip->base.scale = (t3_vec3){ cs, cs * 0.7f, cs };
         t3_object_set_rotation(&chip->base, cr, cr * 1.7f, 0);
-        rock_hull(ext[ROCK_BLOCK][cv], chip->base.position, chip->base.scale, cr, cr * 1.7f, 0);
+        rock_hull(ext[ROCK_OUTCROP][cv], chip->base.position, chip->base.scale, cr, cr * 1.7f, 0);
       }
   }
   for (int k = 0; k < ROCK_KINDS; k++)

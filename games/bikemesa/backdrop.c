@@ -104,8 +104,8 @@ typedef struct bd_theme {
 } bd_theme;
 static const bd_theme BD[] = {
   { "canyon", GEN_MESAS, 0.06f,
-    { { TEX_DIRT, { 0.98f, 0.74f, 0.56f }, 0.12f }, { TEX_ROCK, { 1, 0.61f, 0.44f }, 0.094f }, { TEX_SANDSTONE, { 0.86f, 0.5f, 0.36f }, 0.08f } },
-    CW_SCATTER_ROCK, { 0.95f, 0.5f, 0.36f }, 0.004f, 1.5f, 5.0f, 1u | 4u,
+    { { TEX_DIRT, { 0.98f, 0.74f, 0.56f }, 0.062f }, { TEX_ROCK, { 1, 0.61f, 0.44f }, 0.049f }, { TEX_SANDSTONE, { 0.86f, 0.5f, 0.36f }, 0.038f } },
+    CW_SCATTER_ROCK, { 0.50f, 0.18f, 0.095f }, 0.003f, 0.75f, 3.0f, 1u | 4u,
     -1, { 0 }, 0, 0, 0 },
   { "alpine", GEN_PEAKS, 0.25f,
     { { TEX_SNOW, { 1, 1, 1 }, 0.1f }, { TEX_ROCK, { 0.6f, 0.62f, 0.68f }, 0.06f }, { TEX_ROCK, { 0.78f, 0.8f, 0.86f }, 0.08f } },
@@ -117,7 +117,7 @@ static const bd_theme BD[] = {
     -1, { 0 }, 0, 0, 0 },
   { "mars", GEN_RED, 0.06f,
     { { TEX_SAND, { 0.9f, 0.52f, 0.34f }, 0.1f }, { TEX_SANDSTONE, { 0.85f, 0.45f, 0.3f }, 0.05f }, { TEX_SANDSTONE, { 0.7f, 0.36f, 0.24f }, 0.08f } },
-    CW_SCATTER_ROCK, { 0.75f, 0.36f, 0.24f }, 0.005f, 1.2f, 5.0f, 1u | 4u,
+    CW_SCATTER_ROCK, { 0.49f, 0.17f, 0.08f }, 0.004f, 0.8f, 3.5f, 1u | 4u,
     -1, { 0 }, 0, 0, 0 },
 };
 
@@ -218,7 +218,7 @@ static void scatter(cw_terrain *tr, int shape, const float tint[3], float densit
   sd.scale_min = smin;
   sd.scale_max = smax;
   sd.align_to_normal = shape != CW_SCATTER_TREE;
-  sd.sink = shape == CW_SCATTER_ROCK ? 0.25f : 0.1f;
+  sd.sink = shape == CW_SCATTER_ROCK ? 0.47f : 0.1f;
   sd.visible_range = shape == CW_SCATTER_TREE ? 420 : 240;
   sd.fade = 60;
   sd.lod_distance[0] = 90;
@@ -303,6 +303,9 @@ bool backdrop_build(cw_node parent, const track_desc *t, int track_index) {
     node = (cw_node){ 0 };
     return false;
   }
+  /* Adjacent cells share their UV frame. Rotating each control texel
+   * independently broke the strata into squares even on smooth slopes. */
+  cw_terrain_set_side_detile(tr, 0.92f);
   cw_terrain_set_heights_m(tr, 0, 0, nx, nz, hm);
 
   for (int i = 0; i < 3; i++) pack_layer(tr, i, &b->layer[i]);
@@ -320,10 +323,16 @@ bool backdrop_build(cw_node parent, const track_desc *t, int track_index) {
       float x = x0 + (float)i * SPACING, z = zfar + (float)j * SPACING, d = -z - BANK_END;
       float rel = hm[j * nx + i] + lo - wide_at(x); /* height over the base line */
       float w[3];
-      w[1] = sstep(0.86f, 0.7f, ny);
+      /* Weather the contact between exposed stone and loose soil over
+       * tens of metres. The same drainage field groups the scree below. */
+      float wash = fbm(x + 0.28f * z, z, 35, 3, seed + 64);
+      w[1] = sstep(0.93f, 0.65f, ny + (wash - 0.5f) * 0.23f);
       if (b->gen == GEN_PEAKS) w[2] = sstep(0.8f, 0.7f, ny) * 0.6f; /* scree under the faces */
       else if (b->gen == GEN_CRATERS) w[2] = sstep(0.45f, 0.62f, fbm(x, z, 180, 3, seed + 40));
-      else w[2] = sstep(18, 26, rel - d * 0.03f);
+      else {
+        float ledge = rel - d * 0.03f + (wash - 0.5f) * 15;
+        w[2] = 0.76f * sstep(13, 30, ledge) + 0.24f * sstep(0.28f, 0.68f, wash);
+      }
       w[0] = 1 - w[1];
       w[2] *= 1 - w[1];
       w[0] = w[0] - w[2] < 0 ? 0 : w[0] - w[2];
@@ -335,8 +344,9 @@ bool backdrop_build(cw_node parent, const track_desc *t, int track_index) {
         if (k != b0 && w[k] > w[b1]) b1 = k;
       float sum = w[b0] + w[b1];
       int blend = sum > 0 ? (int)(w[b1] / sum * 255) : 0;
-      ctl[j * nx + i] = cw_terrain_control(b0, b1, blend, (int)(hh(i, j, seed) & 15), 0, false);
+      ctl[j * nx + i] = cw_terrain_control(b0, b1, blend, 0, 0, false);
       float dens = sstep(8, 30, d);
+      if (b->scatter_shape == CW_SCATTER_ROCK) dens *= sstep(0.34f, 0.64f, wash);
       if (b->gen == GEN_PEAKS) dens *= 1 - sstep(45, 75, rel - d * 0.12f); /* the tree line */
       dm[j * nx + i] = (uint8_t)(dens * 255);
     }

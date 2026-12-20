@@ -51,7 +51,7 @@ Night Burbs adds three big suburban jumps, oak and elm trees, warm porch lights,
 and a huge glowing Moon using NASA lunar imagery. The BMX and alien cross its
 face in normal play; the Moon stays distant throughout the course.
 
-[See all 19 courses](docs/bikemesa/README.md). The road picks up contact
+[See all 19 courses](docs/bikemesa/README.md), including the new [Red Rock Run starting view](docs/bikemesa/red-rock-start.jpg). The road picks up contact
 shadows and colored light from nearby scenery. Sixteen courses use
 [sculpted slopes](games/bikemesa/relief.inc), from the impact basins of
 Moon Base to the snowdrifts of Christmas Town. Downtown, Liberty Leap and
