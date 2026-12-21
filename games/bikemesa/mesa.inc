@@ -28,7 +28,7 @@ static void mesa_sign_cache_clear(void) {
 /* The signs' images, decoded ahead (view_prefetch_step): decoding them all is most of building the city, so a loading
  * screen decodes them a few a frame before the city goes up, and mesa_logo_material takes each one from here instead
  * of decoding it then. The same decode of the same file: the textures come out the same. */
-static const char *const MESA_SIGN_FILES[] = { "signs/azdistilling.png", "signs/casacopal-mural-reconstructed.png", "signs/casacopal-official.png", "signs/chupacabra.png", "signs/diamonddons-official.jpg", "signs/espiritu-wordmark.png", "signs/goatandram.png", "signs/guadalupe-official.png", "signs/heatsync.png", "signs/hopes-official.png", "signs/levelone.jpg", "signs/lostdutchman-official.png", "signs/madcandy.png", "signs/mainburger.png", "signs/mangos-official.png", "signs/margaritas-official.png", "signs/nct-reconstructed.png", "signs/oro.png", "signs/phantomfox.png", "signs/pizzamart-reconstructed.png", "signs/proof.png", "signs/quechevere.png", "signs/republica-official.png", "signs/sacred-pint-reconstructed.png", "signs/worth.jpg" };
+static const char *const MESA_SIGN_FILES[] = { "signs/azdistilling.png", "signs/casacopal-mural-reconstructed.png", "signs/casacopal-official.png", "signs/chupacabra.png", "signs/diamonddons-official.jpg", "signs/espiritu-wordmark.png", "signs/goatandram.png", "signs/guadalupe-official.png", "signs/heatsync.png", "signs/hopes-official.png", "signs/levelone.jpg", "signs/lostdutchman-official.png", "signs/madcandy.png", "signs/mainburger.png", "signs/mangos-official.png", "signs/margaritas-official.png", "signs/mesa-synth.png", "signs/nct-reconstructed.png", "signs/oro.png", "signs/phantomfox.png", "signs/pizzamart-reconstructed.png", "signs/proof.png", "signs/quechevere.png", "signs/republica-official.png", "signs/sacred-pint-reconstructed.png", "signs/worth.jpg" };
 enum { MESA_SIGNS = sizeof MESA_SIGN_FILES / sizeof MESA_SIGN_FILES[0] };
 static t3_texture *mesa_sign_decoded[MESA_SIGNS];
 static int mesa_sign_next;
@@ -123,7 +123,8 @@ static void mesa_name(t3_object *root,const char *label,float x,float y,float z,
   bool grain=!strcmp(label,"AGAINST")||!strcmp(label,"THE GRAIN")||!strcmp(label,"BAKERY & CAFE");
   bool haunted=!strcmp(label,"EAST VALLEY")||!strcmp(label,"PARANORMAL")||!strcmp(label,"MESA'S HAUNTED MUSEUM");
   bool patriotic=!strcmp(label,"LIBERTY LEAP")||!strcmp(label,"BIKEMESA STUNT SHOW")||!strcmp(label,"HOME OF THE BRAVE");
-  bool architectural=patriotic||coffee||copal||hopes||grain||haunted||!strncmp(label,"DIAMOND",7)||!strncmp(label,"LEGENDARY",9)||!strcmp(label,"NCT")||!strcmp(label,"THE")||!strcmp(label,"NILE")||!strcmp(label,"EST. 1924")||!strcmp(label,"Concert");
+  bool show=!strcmp(label,"MESA SYNTH")||!strcmp(label,"TONIGHT");
+  bool architectural=show||patriotic||coffee||copal||hopes||grain||haunted||!strncmp(label,"DIAMOND",7)||!strncmp(label,"LEGENDARY",9)||!strcmp(label,"NCT")||!strcmp(label,"THE")||!strcmp(label,"NILE")||!strcmp(label,"EST. 1924");
   void *bytes=cw_asset_load(architectural?"fonts/Lato-Bold.ttf":"fonts/Fredoka-SemiBold.ttf",&size);
   if(!bytes) return;
   stbtt_fontinfo font;
@@ -139,7 +140,7 @@ static void mesa_name(t3_object *root,const char *label,float x,float y,float z,
   unsigned char *rgba=malloc(W*H*4);
   bool chupa=!strcmp(label,"CHUPACABRA TAPROOM");
   bool neon=!strcmp(label,"OPEN")||!strncmp(label,"ARIZONA",7);
-  bool nile=!strcmp(label,"THE")||!strcmp(label,"NILE")||!strcmp(label,"EST. 1924")||!strcmp(label,"Concert");
+  bool nile=show||!strcmp(label,"THE")||!strcmp(label,"NILE")||!strcmp(label,"EST. 1924");
   bool chiwas=!strcmp(label,"Tacos Chiwas");
   bool burrito=!strcmp(label,"BURRITOHOLICS");
   bool diamond=!strncmp(label,"DIAMOND",7)||!strncmp(label,"LEGENDARY",9);
@@ -159,6 +160,7 @@ static void mesa_name(t3_object *root,const char *label,float x,float y,float z,
   if(burrito){ink[0]=225;ink[1]=221;ink[2]=184;}
   if(chiwas){ink[0]=40;ink[1]=95;ink[2]=64;}
   if(nile){ink[0]=245;ink[1]=238;ink[2]=216;}
+  if(!strcmp(label,"TONIGHT")){ink[0]=255;ink[1]=175;ink[2]=48;}
   if(diamond){ink[0]=ink[1]=ink[2]=!strncmp(label,"DIAMOND",7)?235:22;}
   if(grain){ink[0]=214;ink[1]=235;ink[2]=248;}
   if(haunted){ink[0]=ink[1]=ink[2]=235;}
@@ -192,7 +194,10 @@ static void mesa_name(t3_object *root,const char *label,float x,float y,float z,
   free(bytes);
   t3_texture *tx=t3_texture_new(W,H,rgba);free(rgba);
   t3_material *m=mesa_sign_material(tx,letters);
+  /* Blank margins of adjacent lines overlap. They must not mask the other glyphs. */
+  if(nile)m->depth_write=false;
   /* HDR pink feeds the existing bloom pass without adding a light or shader. */
+  if(show)m->color=(t3_color){1.6f,1.6f,1.6f};
   if(neon||grain)m->color=(t3_color){grain?2.8f:4.0f,grain?2.8f:4.0f,grain?2.8f:4.0f};
   t3_geometry *g=t3_plane_geometry_new(w,h,1,1);
   t3_mesh *sign=add(root,g,m,false);sign->base.position=(t3_vec3){x,y,z};
@@ -290,8 +295,7 @@ static void mesa_tall_buildings(t3_object *root,const whimsy_parts *p,t3_materia
     prop(root,p->box,p->cream,xx,y+1.45f,z+2.80f,.06f,2.8f,.04f);
     prop(root,p->box,p->lamp,xx,y+2.7f,z+2.81f,2.2f,.035f,.035f);
   }
-  /* The illuminated transom blocks and copper-edged marquee sit above
-   * the entrances; the user's requested permanent wording is Concert. */
+  /* Illuminated glass blocks above the entrances. */
   prop(root,p->box,window,x,y+3.28f,z+2.75f,15.4f,.84f,.08f);
   /* Continuous glass-block transom, with thin mortar joints in both axes. */
   for(int i=0;i<=48;i++)
@@ -299,14 +303,19 @@ static void mesa_tall_buildings(t3_object *root,const whimsy_parts *p,t3_materia
   for(int i=0;i<=3;i++)
     prop(root,p->box,p->cream,x,y+2.86f+i*.28f,z+2.80f,15.4f,.022f,.025f);
   float mx=x+2.7f;
-  prop(root,p->box,p->brown,mx,y+3.25f,z+3.35f,8.1f,1.45f,1.5f);
-  prop(root,p->box,p->black,mx,y+3.25f,z+4.12f,7.75f,1.15f,.08f);
-  mesa_name(root,"Concert",mx,y+3.25f,z+4.18f,4.6f,.92f);
+  /* Keep the crest above the bill. Set the act in large type beside
+   * the official badge so it reads even when the round lettering is small. */
+  float bill=y+3.10f;
+  prop(root,p->box,p->brown,mx,bill,z+3.35f,8.1f,1.96f,1.5f);
+  prop(root,p->box,p->black,mx,bill,z+4.12f,7.75f,1.66f,.08f);
+  mesa_logo(root,"signs/mesa-synth.png",mx-2.88f,bill,z+4.18f,1.54f,1.54f);
+  mesa_name(root,"MESA SYNTH",mx+.83f,bill+.33f,z+4.18f,5.55f,1.52f);
+  mesa_name(root,"TONIGHT",mx+.83f,bill-.39f,z+4.18f,3.58f,1.22f);
   for(int side=-1;side<=1;side+=2) {
     for(int i=0;i<17;i++)
-      prop(root,p->ball,p->lamp,mx-3.7f+i*.46f,y+3.25f+side*.64f,z+4.19f,.045f,.045f,.045f);
-    prop(root,p->box,p->brown,mx+side*4,y+3.5f,z+3.5f,.34f,2,1.65f);
-    prop(root,p->box,p->lamp,mx+side*4,y+3.5f,z+4.35f,.16f,1.65f,.025f);
+      prop(root,p->ball,p->lamp,mx-3.7f+i*.46f,bill+side*.90f,z+4.19f,.045f,.045f,.045f);
+    prop(root,p->box,p->brown,mx+side*4,bill,z+3.5f,.34f,2,1.65f);
+    prop(root,p->box,p->lamp,mx+side*4,bill,z+4.35f,.16f,1.65f,.025f);
   }
   /* Photo's Egyptian crest, not the venue's unrelated cursive web logo. */
   mesa_name(root,"THE",mx-1.48f,y+4.65f,z+3.96f,.65f,.6f);

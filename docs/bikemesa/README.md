@@ -6,7 +6,7 @@ Each image links to a 1920 × 1080 gameplay capture. The camera, rider and HUD c
 | --- | --- |
 | **1. Red Rock Run**<br>[![Red Rock Run](track01.jpg)](track01.jpg) | Low sunlight across the sandstone shelves and a darker lip under the trail. |
 | **2. Powder Line**<br>[![Powder Line](track02.jpg)](track02.jpg) | Blue shadows under the snow cornices and snow on individual pine boughs. |
-| **3. Downtown**<br>[![Downtown](track03.jpg)](track03.jpg) | Tower setbacks, roof lights and varying window proportions above the storefronts. |
+| **3. Downtown**<br>[![Downtown](track03.jpg)](track03.jpg) | The Nile’s illuminated marquee announces Mesa Synth tonight below the theater’s Egyptian crest. |
 | **4. Enchanted Forest**<br>[![Enchanted Forest](track04.jpg)](track04.jpg) | Cool moss in shaded hollows, with morning light through the canopy. |
 | **5. Dune Sea**<br>[![Dune Sea](track05.jpg)](track05.jpg) | Longer evening shadows and sand collecting in folds beside the track. |
 | **6. Leaf Fall**<br>[![Leaf Fall](track06.jpg)](track06.jpg) | Golden light on the treetops and warm moss on the upper banks. |

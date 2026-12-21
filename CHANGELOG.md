@@ -3,6 +3,12 @@
 What each release added, changed and fixed, newest first. Releases are git tags; each one's game
 carts and desktop and Android builds are on its GitHub release. Entries name the game they touch.
 
+## 0.46.12
+
+- BikeMesa’s Downtown Mesa course now features the official Mesa Synth logo
+  and “MESA SYNTH TONIGHT” on The Nile’s marquee. The theater keeps its
+  painted name, 1924 date and Egyptian crest.
+
 ## 0.46.11
 
 - BikeMesa removes the checkerboard on the mountains near the start of
